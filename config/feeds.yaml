@@ -1,0 +1,55 @@
+# Layer 4 — Knowledge feeds. The long tail of grounding (news, gaming, film/TV,
+# "what do real people say") lives here as CONFIG, not code: adding a source is an
+# entry below, never a new TypeScript file. Parsed by lib/feeds.ts.
+#
+#   name:       what the model calls — read_feed("hackernews")
+#   kind:       rss | json
+#   url:        endpoint; {query} is replaced by the model's query (URL-encoded)
+#   note:       shown to the model so it knows when to reach for this feed
+#   path:       json only — dot path to the array of items
+#   fields:     json only — where title / url / text live on each item
+#   urlPrefix:  json only — prepended when the feed returns relative links
+#
+# Everything here is a free, key-less public endpoint. Sources needing a key
+# (e.g. TMDB) go in with an env placeholder once you have one.
+
+feeds:
+  # Two endpoints, one feed. Keyless: RSS (the unauthenticated .json API now 403s
+  # every user-agent) — works, but Reddit allows only ~10 req/min and 429s fast.
+  # The `auth` block takes over IF REDDIT_CLIENT_ID/SECRET are set (100 req/min) —
+  # but as of Aug 2026 Reddit gates API credentials behind a manual approval request
+  # (Responsible Builder Policy), so most personal setups stay on the keyless path.
+  # That's fine: fetch_url reads reddit threads directly (it rewrites to old.reddit).
+  - name: reddit
+    kind: rss
+    url: "https://www.reddit.com/search.rss?q={query}&sort=relevance&t=year"
+    note: "What real people say — Reddit discussion search. Opinions and experience, not fact."
+    auth:
+      provider: reddit
+      kind: json
+      url: "https://oauth.reddit.com/search?q={query}&sort=relevance&t=year&limit=8"
+      path: "data.children"
+      fields: { title: "data.title", url: "data.permalink", text: "data.selftext" }
+      urlPrefix: "https://www.reddit.com"
+
+  - name: hackernews
+    kind: json
+    url: "https://hn.algolia.com/api/v1/search?query={query}&tags=story&hitsPerPage=8"
+    note: "Hacker News discussion — technical opinion and release chatter."
+    path: "hits"
+    fields: { title: "title", url: "url", text: "story_text" }
+
+  - name: news
+    kind: rss
+    url: "https://news.google.com/rss/search?q={query}&hl=en-US&gl=US&ceid=US:en"
+    note: "Current news headlines across outlets. Headlines + links only — fetch_url for the story."
+
+  - name: gaming
+    kind: rss
+    url: "https://www.pcgamer.com/rss/"
+    note: "Gaming news and reviews (PC Gamer). Ignores the query — returns the latest."
+
+  - name: film
+    kind: rss
+    url: "https://www.reddit.com/r/movies/.rss"
+    note: "Film/TV discussion and news from r/movies."

@@ -1,0 +1,36 @@
+# Layer 3 — Tier 1 static routing table.
+# The grading loop (Layer 5) updates this file; agents read it, humans approve it.
+# Slugs + relative pricing verified against OpenRouter on 2026-08-03. Re-check
+# before trusting the cost tiers — the model list churns weekly.
+default: general
+
+categories:
+  general:
+    model: "google/gemini-2.5-flash-lite"   # ~$0.10/$0.40 per Mtok — cheap, reliable, big context
+    note: "Quick Q&A, summaries, drafts. Also the Tier-2 classifier + bulk model."
+  bulk:
+    model: "google/gemini-2.5-flash-lite"
+    note: "Batch text jobs, classification"
+  code:
+    model: "qwen/qwen3-coder"                # ~$0.30/$1.00 per Mtok — purpose-built coder
+    note: "Automated code review/refactors (hands-on work goes to Claude Code)"
+  pipeline-heavy:
+    model: "anthropic/claude-sonnet-4.6"     # ~$3/$15 per Mtok, via OpenRouter, per-token
+    note: "Claude inside automated pipelines only. Top rung of the escalation ladder."
+  research:
+    model: "google/gemini-2.5-flash"         # ~$0.30/$2.50 per Mtok — long-context research
+    note: "The grounded lane: long-context research and anything current (search_web / read_feed / fetch_url). Send 'what's the latest…' here."
+  agent-driver:
+    model: "anthropic/claude-sonnet-4.6"     # reliability over price — Hermes tool loops break on weak function-callers
+    note: "Hermes Agent backbone — pin to a strong single model, never a combo"
+  image:
+    tool: "image-api"
+  video:
+    tool: "video-api"
+  local-private:
+    model: "ollama/qwen3:0.6b"               # local, not OpenRouter — needs LOCAL_AI_BASE_URL up
+    note: "Privacy-sensitive or free bulk work when the MacBook is on. Left UNGROUNDED on purpose — small local models are weak function-callers and won't reliably call search_web."
+
+# Escalation ladder: on a hard provider failure or an empty answer, /api/chat
+# re-runs one rung up. cheap -> mid -> premium. See lib/router.ts escalate().
+escalation: ["general", "code", "pipeline-heavy"]

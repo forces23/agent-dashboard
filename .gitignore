@@ -1,0 +1,47 @@
+# --- dependencies & build output ---
+node_modules/
+.next/
+out/
+build/
+.vercel/
+next-env.d.ts.timestamp
+tsconfig.tsbuildinfo
+
+# --- secrets ---
+# .env holds OPENROUTER_API_KEY / TAVILY_API_KEY / ANTHROPIC_API_KEY.
+# .env.example is committed on purpose as the template.
+.env
+.env.local
+.env.*.local
+!.env.example
+
+# The shared MCP registry can carry credentials in each server's `env` block.
+# If yours are all keyless and you want the registry shared, delete this line.
+.mcp.json
+
+# --- local state, not source ---
+# Everything under data/ is generated: derived caches (brain-index.json,
+# search-cache.json, mcp-tools.json) and your personal spend log (usage.jsonl).
+# The directory itself is kept, because lib/costlog.ts appends to
+# data/usage.jsonl without creating the folder first — a clone without it throws.
+data/*
+!data/.gitkeep
+
+# Written by the app from the Settings page (your own system prompts).
+config/settings.json
+
+# `remember` writes notes here when VAULT_PATH is unset. Real vaults live
+# outside the repo; this is scratch.
+vault-sample/inbox/
+
+# --- os / editor noise ---
+.DS_Store
+Thumbs.db
+*.swp
+.idea/
+.vscode/
+
+# --- logs ---
+npm-debug.log*
+yarn-error.log*
+*.log
