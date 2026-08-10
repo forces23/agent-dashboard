@@ -1,61 +1,74 @@
-# Agent OS — Mission Control (Next.js)
+# Agent OS — personal AI control plane
 
-One dashboard for every model, agent, and tool. Cloud-first: OpenRouter is the
-programmatic backbone; Claude Pro/Code stays your hands-on workshop; Ollama is
-an optional free/private tier.
+One continuing assistant and memory across OpenRouter models, local Ollama, and a Claude subscription. The shared runtime gives cloud/local models the same vault memory, web grounding, MCP tools, skills, subagents, weather, and image generation.
 
-## Quick start
+The v2 direction and delivery phases live in [`plan/v2/ROADMAP.md`](plan/v2/ROADMAP.md).
+
+## What works now
+
+- Auto-routed and explicitly selected model sessions through `/api/agent`.
+- Claude subscription sessions through the local `claude` CLI.
+- Linked markdown brain with staged write-back into `inbox/`.
+- Web search, URL reading, configured feeds, citations, and retrieval provenance.
+- Shared MCP registry, Claude skills/commands, and subagents.
+- Image generation and a generated-media gallery.
+- Usage metrics, spend limits, and benchmark-assisted routing.
+- V2 production login, same-origin mutation protection, filesystem roots, and redacted MCP status.
+
+## Local development
+
 ```bash
-cp .env.example .env    # add your OPENROUTER_API_KEY, set MONTHLY_SPEND_LIMIT
+cp .env.example .env
+# Set OPENROUTER_API_KEY, VAULT_PATH, and spend/search limits.
 npm install
-npm run dev             # http://localhost:3000
-```
-Deploy target: a Proxmox LXC behind the Cloudflare tunnel (`npm run build && npm start`, port 3100).
-
-## How the folders map to the five layers
-
-```
-agent-os-dashboard/
-├── app/
-│   ├── page.tsx                  # LAYER 1 — homepage: the BrainGraph (live system map)
-│   ├── layout.tsx                #           app shell (sidebar + main)
-│   ├── globals.css               #           ops-room design tokens
-│   ├── chat/[model]/page.tsx     #           chat panel per category/model
-│   ├── tools/page.tsx            #           image/video tool cards (job queues)
-│   ├── bench/page.tsx            # LAYER 5 — Golden bench leaderboard surface
-│   └── api/
-│       ├── models/route.ts       # LAYER 1 — OpenRouter model list for the sidebar
-│       ├── chat/route.ts         # LAYERS 2+3 — routes, injects vault context, logs cost
-│       ├── route/route.ts        # LAYER 3 — Tier 2 classifier (LLM-as-router)
-│       ├── usage/route.ts        # LAYER 5 — monthly spend for the SpendMeter
-│       └── jobs/
-│           ├── image/route.ts    # image generation job endpoint (stub)
-│           └── video/route.ts    # video generation job endpoint (stub)
-├── components/
-│   ├── BrainGraph.tsx            # the signature element — neural map of the OS
-│   ├── Sidebar.tsx               # LAYER 1 — every model/tool in one place
-│   └── SpendMeter.tsx            # LAYER 5 — wallet guardrail, always visible
-├── lib/
-│   ├── openrouter.ts             # provider client
-│   ├── router.ts                 # LAYER 3 — Tier 1 table + Tier 2 classifier
-│   ├── vault.ts                  # LAYER 2 — context loader + daily log writer
-│   └── costlog.ts                # LAYER 5 — usage.jsonl + spend limit check
-├── config/
-│   └── routing.yaml              # LAYER 3 — the routing table (grading loop edits this)
-├── vault-sample/                 # LAYER 2 — vault shape; point VAULT_PATH at the real one
-│   ├── profile/  homelab/  projects/  decisions/  benchmarks/  daily/
-└── data/
-    └── usage.jsonl               # LAYER 5 — cost log (gitignored)
+npm run dev
 ```
 
-## Build order inside this repo
-1. Add your OpenRouter key; replace placeholder model slugs in `config/routing.yaml`
-2. Point `VAULT_PATH` at the Nextcloud-synced vault; seed `profile/`
-3. Build the chat UI in `app/chat/[model]/page.tsx` (TODO prompt is in the file)
-4. Wire image/video APIs in `app/api/jobs/*` once chosen (verify they have real APIs)
-5. Add a vault-markdown reader to `app/bench/page.tsx`
+The development server binds to `127.0.0.1:3000`. Authentication is optional in development; set `AGENT_OS_ACCESS_TOKEN` if you want to exercise the login flow.
 
-## Guardrails baked in
-- `MONTHLY_SPEND_LIMIT` — `/api/chat` returns 429 past the ceiling
-- All keys server-side only; nothing in client code
-- Every call logged to `data/usage.jsonl` (model, category, tokens, cost)
+Checks:
+
+```bash
+npm test
+npx tsc --noEmit
+npm run build
+```
+
+## Production and tunneled deployment
+
+Production fails closed unless both the access boundary and filesystem scope are configured:
+
+```bash
+AGENT_OS_ACCESS_TOKEN="$(openssl rand -hex 32)"
+AGENT_OS_ALLOWED_ROOTS=/srv/projects,/srv/vault
+npm run build
+npm start
+```
+
+`npm start` binds to `127.0.0.1:3100`. Run the reverse proxy or Cloudflare Tunnel connector on the same host and point it at `http://127.0.0.1:3100`. Preserve the public `Host` header so redirects and same-origin checks use the external origin. Do not expose the Next.js port directly.
+
+Browser login exchanges the configured token for an HttpOnly, SameSite=Strict cookie. Intentional API clients can instead send:
+
+```text
+Authorization: Bearer <AGENT_OS_ACCESS_TOKEN>
+```
+
+Cookie-authenticated state-changing API requests require a same-origin `Origin` header. Claude working directories and project capability discovery are restricted to `AGENT_OS_ALLOWED_ROOTS`; unrestricted Claude `bypassPermissions` mode is deliberately unavailable through the web application.
+
+## Runtime map
+
+- `app/api/agent/route.ts` + `lib/agent.ts` — primary OpenRouter/Ollama/direct-Anthropic agent loop.
+- `app/api/claude/route.ts` — secondary Claude-subscription CLI stream.
+- `lib/tools.ts` — memory, grounding, media, weather, skills, subagents, and MCP tool plane.
+- `lib/brain.ts` + `lib/vault.ts` — linked markdown memory and always-on profile.
+- `lib/router.ts` + `lib/bench.ts` — task classification and model selection.
+- `lib/security.ts` + `middleware.ts` — production access and request boundary.
+- `lib/filesystem-security.ts` — approved local filesystem roots.
+- `components/SessionsProvider.tsx` — current browser-local session store (scheduled for v2 replacement).
+
+## Important limitations
+
+- Generic sessions are still stored in browser `localStorage` and send full history each turn.
+- `/api/chat` is a legacy completion/escalation path; `/api/agent` is canonical but does not yet contain that escalation behavior.
+- The homepage brain map is an architecture visualization, not a live status graph yet.
+- Video generation is not implemented.

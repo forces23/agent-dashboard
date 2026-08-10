@@ -17,6 +17,11 @@ export default function Sidebar() {
 
   function open(id: string) { setActiveId(id); router.push("/workspace"); }
   function create() { addSession(); router.push("/workspace"); }
+  async function logout() {
+    const res = await fetch("/api/auth/logout", { method: "POST" });
+    const data = await res.json().catch(() => ({}));
+    if (data.authEnabled) window.location.assign("/login");
+  }
 
   return (
     <nav style={{ borderRight: "1px solid var(--line)", padding: "20px 16px", display: "flex", flexDirection: "column", gap: 16, height: "100vh" }}>
@@ -57,9 +62,13 @@ export default function Sidebar() {
         </div>
       </div>
 
-      <Link href="/settings" style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0, padding: "8px", borderTop: "1px solid var(--line)", fontSize: 13, color: "var(--text-dim)" }}>
-        ⚙ Settings
-      </Link>
+      <div style={{ display: "flex", alignItems: "center", borderTop: "1px solid var(--line)" }}>
+        <Link href="/settings" style={{ display: "flex", alignItems: "center", gap: 6, flex: 1, padding: "8px", fontSize: 13, color: "var(--text-dim)" }}>
+          ⚙ Settings
+        </Link>
+        <button onClick={() => void logout()} className="data" title="Lock Agent OS"
+          style={{ background: "none", border: 0, color: "var(--text-dim)", padding: 8, cursor: "pointer" }}>lock</button>
+      </div>
     </nav>
   );
 }

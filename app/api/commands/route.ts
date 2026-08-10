@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { readdirSync, readFileSync, existsSync } from "fs";
 import { join } from "path";
 import { homedir } from "os";
+import { resolveAllowedPath, resolveContainedPath } from "@/lib/filesystem-security";
 
 export const runtime = "nodejs";
 
@@ -15,7 +16,7 @@ function scanCommands(base: string, scope: string): Item[] {
     try { entries = readdirSync(dir, { withFileTypes: true }); } catch { return; }
     for (const e of entries) {
       if (e.isDirectory()) walk(join(dir, e.name), `${prefix}${e.name}:`);
-      else if (e.name.endsWith(".md")) out.push({ name: prefix + e.name.slice(0, -3), description: descOf(join(dir, e.name)), kind: "command", scope });
+      else if (e.isFile() && e.name.endsWith(".md")) out.push({ name: prefix + e.name.slice(0, -3), description: descOf(join(dir, e.name)), kind: "command", scope });
     }
   }
   walk(base, "");
@@ -29,8 +30,8 @@ function scanSkills(base: string, scope: string): Item[] {
   try { entries = readdirSync(base, { withFileTypes: true }); } catch { return out; }
   for (const e of entries) {
     if (!e.isDirectory()) continue;
-    const skill = join(base, e.name, "SKILL.md");
-    if (existsSync(skill)) out.push({ name: e.name, description: descOf(skill), kind: "skill", scope });
+    const skill = resolveContainedPath(base, join(e.name, "SKILL.md"));
+    if (skill && existsSync(skill)) out.push({ name: e.name, description: descOf(skill), kind: "skill", scope });
   }
   return out;
 }
@@ -47,7 +48,9 @@ function descOf(file: string): string {
 
 // GET /api/commands?dir=<abs> — user-invocable custom commands + skills (personal + project).
 export async function GET(req: NextRequest) {
-  const dir = req.nextUrl.searchParams.get("dir");
+  const requested = req.nextUrl.searchParams.get("dir");
+  const dir = requested ? resolveAllowedPath(requested) : null;
+  if (requested && !dir) return NextResponse.json({ error: "directory is outside AGENT_OS_ALLOWED_ROOTS" }, { status: 403 });
   const all: Item[] = [
     ...scanCommands(join(homedir(), ".claude", "commands"), "personal"),
     ...scanSkills(join(homedir(), ".claude", "skills"), "personal"),

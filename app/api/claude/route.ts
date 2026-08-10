@@ -3,12 +3,13 @@ import { spawn } from "child_process";
 import { existsSync } from "fs";
 import { homedir } from "os";
 import { claudeEnv } from "@/lib/claude-env";
+import { resolveAllowedPath } from "@/lib/filesystem-security";
+import { buildClaudeArgs } from "@/lib/claude-args";
 
 // Must run on the Node runtime (spawns a child process), and only works where
 // the `claude` CLI is installed + logged in — i.e. your local machine.
 export const runtime = "nodejs";
 
-const PERMISSION_MODES = new Set(["default", "acceptEdits", "plan", "bypassPermissions"]);
 const BIN = () => process.env.CLAUDE_BIN || "claude";
 
 // POST /api/claude  { prompt, sessionId?, cwd?, permissionMode?, stream? }
@@ -24,17 +25,25 @@ export async function POST(req: NextRequest) {
   if (cwd && !existsSync(cwd)) {
     return NextResponse.json({ error: `Folder not found: ${cwd}` }, { status: 400 });
   }
+  const safeCwd = resolveAllowedPath(cwd || homedir());
+  if (!safeCwd) {
+    return NextResponse.json({ error: "cwd is outside AGENT_OS_ALLOWED_ROOTS" }, { status: 403 });
+  }
+  if (permissionMode === "bypassPermissions") {
+    return NextResponse.json({ error: "bypassPermissions is not available through the web application" }, { status: 403 });
+  }
 
-  const args = ["-p", prompt, "--output-format", stream ? "stream-json" : "json"];
-  if (stream) args.push("--verbose", "--include-partial-messages", "--forward-subagent-text"); // realtime + subagent steps
-  if (sessionId) args.push("--resume", sessionId);
-  if (permissionMode && PERMISSION_MODES.has(permissionMode)) args.push("--permission-mode", permissionMode);
-  if (appendSystem && typeof appendSystem === "string") args.push("--append-system-prompt", appendSystem); // /compact summary
+  let args: string[];
+  try {
+    args = buildClaudeArgs({ prompt, sessionId, permissionMode, appendSystem, stream: !!stream });
+  } catch (error) {
+    return NextResponse.json({ error: error instanceof Error ? error.message : "invalid Claude arguments" }, { status: 400 });
+  }
 
-  if (stream) return streamResponse(args, cwd);
+  if (stream) return streamResponse(args, safeCwd);
 
   try {
-    const raw = await runClaude(args, cwd);
+    const raw = await runClaude(args, safeCwd);
     const data = JSON.parse(raw);
     if (data.is_error) {
       return NextResponse.json({ error: data.result ?? "claude reported an error", sessionId: data.session_id }, { status: 502 });

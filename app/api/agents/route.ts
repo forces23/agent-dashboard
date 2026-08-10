@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { readdirSync, readFileSync } from "fs";
 import { join } from "path";
 import { homedir } from "os";
+import { resolveAllowedPath } from "@/lib/filesystem-security";
 
 export const runtime = "nodejs";
 
@@ -11,7 +12,7 @@ function scan(base: string, scope: string) {
   let entries;
   try { entries = readdirSync(base, { withFileTypes: true }); } catch { return out; }
   for (const e of entries) {
-    if (!e.name.endsWith(".md")) continue;
+    if (!e.isFile() || !e.name.endsWith(".md")) continue;
     out.push({ name: e.name.slice(0, -3), description: descOf(join(base, e.name)), scope });
   }
   return out;
@@ -28,7 +29,9 @@ function descOf(file: string): string {
 
 // GET /api/agents?dir=<abs> — available subagents (personal + project).
 export async function GET(req: NextRequest) {
-  const dir = req.nextUrl.searchParams.get("dir");
+  const requested = req.nextUrl.searchParams.get("dir");
+  const dir = requested ? resolveAllowedPath(requested) : null;
+  if (requested && !dir) return NextResponse.json({ error: "directory is outside AGENT_OS_ALLOWED_ROOTS" }, { status: 403 });
   const all = [...scan(join(homedir(), ".claude", "agents"), "personal")];
   if (dir) all.push(...scan(join(dir, ".claude", "agents"), "project"));
   const map = new Map<string, { name: string; description: string; scope: string }>();

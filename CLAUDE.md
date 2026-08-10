@@ -20,13 +20,14 @@ capability on the shared OpenRouter runtime so all models benefit. See `plan/ROA
 
 ```bash
 npm run dev      # Next dev server (port 3000)
-npm run build    # production build — the de-facto full check (no test/lint scripts exist)
+npm test         # Vitest security/unit suite
+npm run build    # production build — bundling + RSC/client boundary check
 npm start        # production server on port 3100
 npx tsc --noEmit # typecheck only (fast)
 ```
 
-There is **no test runner and no lint script**. Verify changes with `npx tsc --noEmit`
-(fast) and `npm run build` (catches Next bundling / RSC-vs-client issues). Server code that
+There is **no lint script**. Verify changes with `npm test`, `npx tsc --noEmit`,
+and `npm run build` (catches Next bundling / RSC-vs-client issues). Server code that
 shells out to `claude` or hits MCP can only be truly verified by running it — start the dev
 server and `curl` the route.
 
@@ -126,6 +127,10 @@ demand). Grounding is capability; what it retrieves becomes memory only via `rem
 
 ## Critical gotchas
 
+- **Production fails closed without `AGENT_OS_ACCESS_TOKEN`.** Browser auth uses an HttpOnly
+  session cookie; API automation may use the token as a Bearer credential. `npm run dev` and
+  `npm start` bind to loopback. Filesystem/project paths must pass `AGENT_OS_ALLOWED_ROOTS`,
+  and the web app never permits Claude `bypassPermissions`. Keep these boundaries intact.
 - **`ANTHROPIC_API_KEY` breaks the subscription.** When that key is in the env, the `claude`
   CLI prefers API billing AND **disables claude.ai connectors** (e.g. Google Drive). So every
   `claude` CLI spawn uses **`lib/claude-env.ts` `claudeEnv()`** to strip it. The direct-Anthropic

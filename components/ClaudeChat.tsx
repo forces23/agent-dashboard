@@ -7,7 +7,7 @@ import type { Session, Msg } from "./SessionView";
 type Sug = { value: string; hint?: string };
 type Cmd = { name: string; description: string; kind?: string };
 
-const PERMISSION_MODES = ["default", "acceptEdits", "plan", "bypassPermissions"];
+const PERMISSION_MODES = ["default", "acceptEdits", "plan"];
 const WORDS = ["Swooping", "Pondering", "Noodling", "Conjuring", "Percolating", "Ruminating", "Finagling", "Marinating", "Cogitating", "Scheming", "Tinkering", "Vibing"];
 
 // Commands with a real headless (claude -p) behaviour. client = handled here;
@@ -34,7 +34,7 @@ const HELP = [
   "- `/model sonnet`, `/effort high`, `/fast`, `/config key=value`, `/mcp` (status)",
   "- `@path/to/file` to include a file · your **skills** & custom commands run via `/name`",
   "",
-  "MCP servers, skills, and subagents all work here — open **🧩 tools** to see what's available. To let Claude actually use tools, set the permission dropdown to `acceptEdits` or `bypassPermissions`.",
+  "MCP servers, skills, and subagents all work here — open **🧩 tools** to see what's available. Use `acceptEdits` for approved project edits; unrestricted bypass mode is intentionally unavailable in the web app.",
 ].join("\n");
 
 function stepLabel(name: string, input: Record<string, unknown> = {}): string {

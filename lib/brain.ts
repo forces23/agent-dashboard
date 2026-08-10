@@ -1,5 +1,6 @@
 import { readFileSync, readdirSync, statSync, writeFileSync, mkdirSync } from "fs";
-import { join, relative, dirname, resolve as pathResolve } from "path";
+import { join, relative, dirname } from "path";
+import { resolveContainedPath } from "./filesystem-security";
 
 // The brain: an Obsidian-style index over the markdown vault. Every note becomes a
 // lightweight "card" (title + summary + tags + [[links]]) so a model can skim what
@@ -36,7 +37,7 @@ function walk(dir: string, out: string[]) {
     if (e.name.startsWith(".") || SKIP.has(e.name)) continue;
     const full = join(dir, e.name);
     if (e.isDirectory()) walk(full, out);
-    else if (e.name.endsWith(".md")) out.push(full);
+    else if (e.isFile() && e.name.endsWith(".md")) out.push(full);
   }
 }
 
@@ -174,9 +175,8 @@ export function searchBrain(query: string, limit = 6): { matches: Card[]; linked
 
 // Full markdown for one note, guarded against path traversal outside the vault.
 export function readNote(path: string): string | null {
-  const rel = path.replace(/^\/+/, "").split("\\").join("/");
-  const full = pathResolve(VAULT, rel);
-  if (full !== pathResolve(VAULT) && !full.startsWith(pathResolve(VAULT) + "/")) return null;
+  const full = resolveContainedPath(VAULT, path.split("\\").join("/"));
+  if (!full) return null;
   try { return readFileSync(full, "utf8"); } catch { return null; }
 }
 
@@ -194,7 +194,8 @@ export function remember({ title, content, links = [], source, tags = [] }: {
   title: string; content: string; links?: string[]; source?: string; tags?: string[];
 }): string {
   const slug = title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60) || `note-${Date.now()}`;
-  const dir = join(VAULT, "inbox");
+  const dir = resolveContainedPath(VAULT, "inbox");
+  if (!dir) return "Memory write refused: inbox resolves outside the configured vault.";
   try { mkdirSync(dir, { recursive: true }); } catch { /* ok */ }
   const summary = (content.split("\n").map((s) => s.trim()).find(Boolean) || "").slice(0, 160);
   const today = new Date().toISOString().slice(0, 10);

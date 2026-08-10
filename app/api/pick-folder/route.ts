@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { spawn } from "child_process";
+import { resolveAllowedPath } from "@/lib/filesystem-security";
 
 export const runtime = "nodejs";
 
@@ -11,7 +12,10 @@ export const runtime = "nodejs";
 export async function POST() {
   try {
     const path = await nativePick();
-    return NextResponse.json(path ? { path } : { canceled: true });
+    if (!path) return NextResponse.json({ canceled: true });
+    const allowed = resolveAllowedPath(path);
+    if (!allowed) return NextResponse.json({ error: "selected directory is outside AGENT_OS_ALLOWED_ROOTS" }, { status: 403 });
+    return NextResponse.json({ path: allowed });
   } catch (e) {
     return NextResponse.json({ error: String(e) }, { status: 500 });
   }

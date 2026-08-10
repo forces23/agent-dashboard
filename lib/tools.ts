@@ -9,6 +9,7 @@ import { searchWeb, fetchUrl, untrusted, provider, type SearchResult } from "./s
 import { listFeeds, readFeed } from "./feeds";
 import { getWeather } from "./weather";
 import { generateImage } from "./image";
+import { resolveContainedPath, validCapabilityName } from "./filesystem-security";
 
 function bases(folder?: string) {
   const b = [join(homedir(), ".claude")];
@@ -17,8 +18,11 @@ function bases(folder?: string) {
 }
 
 export function readSkill(name: string, folder?: string): string | null {
+  if (!validCapabilityName(name)) return null;
   for (const base of bases(folder)) {
-    for (const p of [join(base, "skills", name, "SKILL.md"), join(base, "commands", `${name}.md`)]) {
+    for (const rel of [join("skills", name, "SKILL.md"), join("commands", `${name}.md`)]) {
+      const p = resolveContainedPath(base, rel);
+      if (!p) continue;
       try { return readFileSync(p, "utf8"); } catch { /* next */ }
     }
   }
@@ -26,8 +30,11 @@ export function readSkill(name: string, folder?: string): string | null {
 }
 
 function readAgentPrompt(name: string, folder?: string): string | null {
+  if (!validCapabilityName(name)) return null;
   for (const base of bases(folder)) {
-    try { return readFileSync(join(base, "agents", `${name}.md`), "utf8").replace(/^---\n[\s\S]*?\n---\n?/, ""); } catch { /* next */ }
+    const p = resolveContainedPath(base, join("agents", `${name}.md`));
+    if (!p) continue;
+    try { return readFileSync(p, "utf8").replace(/^---\n[\s\S]*?\n---\n?/, ""); } catch { /* next */ }
   }
   return null;
 }
@@ -38,8 +45,8 @@ export function listCapabilities(folder?: string) {
   const agents = new Set<string>();
   for (const base of bases(folder)) {
     try { for (const e of readdirSync(join(base, "skills"), { withFileTypes: true })) if (e.isDirectory() && existsSync(join(base, "skills", e.name, "SKILL.md"))) skills.add(e.name); } catch { /* none */ }
-    try { for (const f of readdirSync(join(base, "commands"))) if (f.endsWith(".md")) skills.add(f.slice(0, -3)); } catch { /* none */ }
-    try { for (const f of readdirSync(join(base, "agents"))) if (f.endsWith(".md")) agents.add(f.slice(0, -3)); } catch { /* none */ }
+    try { for (const f of readdirSync(join(base, "commands"), { withFileTypes: true })) if (f.isFile() && f.name.endsWith(".md")) skills.add(f.name.slice(0, -3)); } catch { /* none */ }
+    try { for (const f of readdirSync(join(base, "agents"), { withFileTypes: true })) if (f.isFile() && f.name.endsWith(".md")) agents.add(f.name.slice(0, -3)); } catch { /* none */ }
   }
   return { skills: [...skills], agents: [...agents] };
 }

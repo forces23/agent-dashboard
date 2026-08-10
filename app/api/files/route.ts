@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { readdirSync } from "fs";
 import { join, relative } from "path";
 import { homedir } from "os";
+import { resolveAllowedPath } from "@/lib/filesystem-security";
 
 export const runtime = "nodejs";
 
@@ -11,7 +12,10 @@ const MAX = 200;
 // GET /api/files?dir=<abs>&q=<filter> — relative file paths under `dir`, for the
 // chat's `@` autocomplete. Shallow-ish walk, skips heavy/hidden dirs.
 export async function GET(req: NextRequest) {
-  const dir = req.nextUrl.searchParams.get("dir") || homedir();
+  const requested = req.nextUrl.searchParams.get("dir") || homedir();
+  const allowed = resolveAllowedPath(requested);
+  if (!allowed) return NextResponse.json({ error: "directory is outside AGENT_OS_ALLOWED_ROOTS" }, { status: 403 });
+  const dir: string = allowed;
   const q = (req.nextUrl.searchParams.get("q") || "").toLowerCase();
   const files: string[] = [];
 

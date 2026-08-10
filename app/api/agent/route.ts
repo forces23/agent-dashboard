@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { agentStream } from "@/lib/agent";
 import { overLimit } from "@/lib/costlog";
 import { classify, resolve } from "@/lib/router";
+import { resolveAllowedPath } from "@/lib/filesystem-security";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -15,6 +16,12 @@ function json(o: unknown, status: number) {
 export async function POST(req: NextRequest) {
   if (overLimit()) return json({ error: "Monthly spend limit reached. Raise MONTHLY_SPEND_LIMIT or wait." }, 429);
   const { messages, model, topic, folder } = await req.json();
+  let safeFolder: string | undefined;
+  if (folder) {
+    const allowed = resolveAllowedPath(folder);
+    if (!allowed) return json({ error: "folder is outside AGENT_OS_ALLOWED_ROOTS" }, 403);
+    safeFolder = allowed;
+  }
   let modelId = model as string | undefined;
   let category: string | undefined;
   if (!modelId) {
@@ -26,6 +33,6 @@ export async function POST(req: NextRequest) {
   }
   if (!modelId) return json({ error: "No chat model resolved for this request." }, 400);
 
-  const stream = await agentStream({ model: modelId, category, messages, topic, folder });
+  const stream = await agentStream({ model: modelId, category, messages, topic, folder: safeFolder });
   return new Response(stream, { headers: { "Content-Type": "text/event-stream", "Cache-Control": "no-cache, no-transform", Connection: "keep-alive" } });
 }

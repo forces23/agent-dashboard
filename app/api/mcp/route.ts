@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { spawn } from "child_process";
-import { readRegistry, writeRegistry } from "@/lib/mcp";
+import { parseServerConfig, publicServer, readRegistry, redactMcpTarget, validServerName, writeRegistry } from "@/lib/mcp";
 import { claudeEnv } from "@/lib/claude-env";
 
 export const runtime = "nodejs";
@@ -9,19 +9,15 @@ export const runtime = "nodejs";
 // (account connectors like the Google Drive one).
 export async function GET() {
   const registry = readRegistry();
-  const servers: { name: string; target: string; status: string; connected: boolean; source: string; disabled?: boolean; config?: unknown }[] =
-    Object.entries(registry).map(([name, c]) => ({
-      name, target: c.url ?? c.command ?? "",
-      status: c.disabled ? "disabled" : "configured",
-      connected: !c.disabled, source: "registry", disabled: !!c.disabled, config: c,
-    }));
+  const servers: { name: string; target: string; status: string; connected: boolean; source: string; disabled?: boolean }[] =
+    Object.entries(registry).map(([name, config]) => publicServer(name, config));
   const out = await run("claude", ["mcp", "list"]);
   for (const line of out.split("\n").map((l) => l.trim()).filter(Boolean)) {
     const m = line.match(/^(.+?):\s+(.*?)\s+-\s+(.*)$/);
     if (!m) continue;
     const name = m[1].trim();
     if (servers.some((s) => s.name === name)) continue;
-    servers.push({ name, target: m[2].trim(), status: m[3].trim(), connected: /connected|✔|✓/i.test(m[3]), source: "connector" });
+    servers.push({ name, target: redactMcpTarget(m[2].trim()), status: m[3].trim(), connected: /connected|✔|✓/i.test(m[3]), source: "connector" });
   }
   return NextResponse.json({ servers });
 }
@@ -30,8 +26,14 @@ export async function GET() {
 export async function POST(req: NextRequest) {
   const { name, config } = await req.json();
   if (!name || !config) return NextResponse.json({ error: "name and config required" }, { status: 400 });
+  if (typeof name !== "string" || !validServerName(name)) {
+    return NextResponse.json({ error: "name must use only letters, numbers, underscores, and hyphens" }, { status: 400 });
+  }
+  let parsed;
+  try { parsed = parseServerConfig(config); }
+  catch { return NextResponse.json({ error: "invalid MCP server configuration" }, { status: 400 }); }
   const reg = readRegistry();
-  reg[name] = config;
+  reg[name] = parsed;
   writeRegistry(reg);
   return NextResponse.json({ ok: true, servers: Object.keys(reg) });
 }
