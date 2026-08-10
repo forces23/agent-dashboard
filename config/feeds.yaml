@@ -39,9 +39,12 @@ feeds:
     path: "hits"
     fields: { title: "title", url: "url", text: "story_text" }
 
+  # A search URL with an empty q 404s, so "what's the latest news?" needs the
+  # top-stories feed instead. urlNoQuery covers the no-search-term case.
   - name: news
     kind: rss
     url: "https://news.google.com/rss/search?q={query}&hl=en-US&gl=US&ceid=US:en"
+    urlNoQuery: "https://news.google.com/rss?hl=en-US&gl=US&ceid=US:en"
     note: "Current news headlines across outlets. Headlines + links only — fetch_url for the story."
 
   - name: gaming

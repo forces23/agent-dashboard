@@ -7,6 +7,8 @@ import { readRegistry, type ServerConfig } from "./mcp";
 import { searchBrain, readNote, remember, type Card } from "./brain";
 import { searchWeb, fetchUrl, untrusted, provider, type SearchResult } from "./search";
 import { listFeeds, readFeed } from "./feeds";
+import { getWeather } from "./weather";
+import { generateImage } from "./image";
 
 function bases(folder?: string) {
   const b = [join(homedir(), ".claude")];
@@ -158,14 +160,24 @@ export class SourceCollector {
   drain(): Source[] { const out = this.pending.slice(0, 5); this.pending = []; return out; }
 }
 
+// Generated images, drained onto the SSE stream the same way. A tool's return value
+// goes to the MODEL, not the screen — so without this the picture exists on disk and
+// the model cheerfully says "there it is!" while the user sees nothing.
+export class MediaCollector {
+  private pending: string[] = [];
+  add(url: string) { this.pending.push(url); }
+  drain(): string[] { const out = this.pending; this.pending = []; return out; }
+}
+
 const line = (r: SearchResult) => `- ${r.title}\n  ${r.url}\n  ${r.snippet}`;
 const asOf = (at: number, cached: boolean) => `Retrieved ${new Date(at).toISOString().slice(0, 16).replace("T", " ")}Z${cached ? " (cached)" : ""}.`;
 
 // Full tool set for a model: memory (brain), grounding (web), skills, subagents,
 // and MCP tools from the shared registry.
-export async function buildTools({ model, folder }: { model: LanguageModel; folder?: string }): Promise<{ tools: ToolSet; close: () => Promise<void>; sources: SourceCollector }> {
+export async function buildTools({ model, folder }: { model: LanguageModel; folder?: string }): Promise<{ tools: ToolSet; close: () => Promise<void>; sources: SourceCollector; media: MediaCollector }> {
   const mcp = await mcpTools();
   const sources = new SourceCollector();
+  const media = new MediaCollector();
   const card = (c: Card) => `- ${c.path} — ${c.title}${c.tags.length ? ` [${c.tags.join(", ")}]` : ""}: ${c.summary}`;
   const feedNames = listFeeds().map((f) => `${f.name} (${f.note ?? "feed"})`).join("; ");
   const tools: ToolSet = {
@@ -218,6 +230,25 @@ export async function buildTools({ model, folder }: { model: LanguageModel; fold
         return untrusted("web-page", r.text, `url="${r.url}"`) + `\n${asOf(r.at, r.cached)}${r.truncated ? " Truncated." : ""}`;
       },
     }),
+    generate_image: tool({
+      description: "Generate an image from a text prompt. When the user asks for an image, CALL THIS IMMEDIATELY with your best interpretation — do not ask clarifying questions first; they will refine after seeing something real. Write a rich prompt yourself (subject, style, composition, lighting) from whatever they said. To EDIT an existing image, pass its URL in `images`, including a `/media/...` path from one you generated earlier — that's how you refine ('same scene, warmer light'). Each call costs about 3 cents, so generate one image and offer to adjust rather than firing off variations.",
+      inputSchema: z.object({
+        prompt: z.string().describe("what to depict; be specific about subject, style and lighting"),
+        images: z.array(z.string()).optional().describe("reference images to edit: http(s) URLs or /media/... paths from earlier generations"),
+        aspect: z.string().optional().describe("aspect ratio, e.g. '1:1', '16:9', '3:2'"),
+      }),
+      execute: async ({ prompt, images, aspect }) => {
+        const r = await generateImage({ prompt, images, aspect });
+        if (!r.ok) return r.message;
+        media.add(r.url);   // the UI renders it from the stream — see lib/agent.ts
+        return `Image generated and ALREADY SHOWN to the user: ${r.url} (${r.model}, $${r.cost.toFixed(4)}). Do not embed it in your reply — just react to it briefly. To refine it, call generate_image again with images: ["${r.url}"].`;
+      },
+    }),
+    get_weather: tool({
+      description: "Current conditions and a short forecast. Omit `location` to use the user's home — it comes from their profile, or is detected automatically. Always use this rather than searching the web for weather.",
+      inputSchema: z.object({ location: z.string().optional().describe("city name, e.g. 'Tokyo' or 'Austin, TX'. Omit for the user's own location.") }),
+      execute: async ({ location }) => getWeather(location),
+    }),
     read_feed: tool({
       description: `Read a configured knowledge feed — news, discussion and community sources. Available feeds: ${feedNames || "none configured"}. Use for "what are people saying" and current-events questions; treat opinions as opinions, not fact.`,
       inputSchema: z.object({
@@ -249,7 +280,7 @@ export async function buildTools({ model, folder }: { model: LanguageModel; fold
     }),
     ...mcp.tools,
   };
-  return { tools, close: mcp.close, sources };
+  return { tools, close: mcp.close, sources, media };
 }
 
 // What grounding is actually wired up — for the capabilities panel and /api/grounding.

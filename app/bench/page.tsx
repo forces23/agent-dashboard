@@ -1,12 +1,7 @@
-// Layer 5 surface: renders benchmarks/ from the vault as the "Golden bench"
-// leaderboard — a markdown table, not a product.
+import Bench from "@/components/Bench";
+
+// Layer 5 surface. Grades come from Artificial Analysis (published benchmarks),
+// prices from OpenRouter, usage from data/usage.jsonl — no evals of our own.
 export default function BenchPage() {
-  return (
-    <div>
-      <h2 style={{ fontSize: 20 }}>Golden bench</h2>
-      <p style={{ color: "var(--text-dim)" }}>
-        Model grading results from the vault appear here. Seed vault/benchmarks/ and wire a reader.
-      </p>
-    </div>
-  );
+  return <Bench />;
 }

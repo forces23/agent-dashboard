@@ -255,14 +255,14 @@ export default function ClaudeChat({ session, onUpdate }: { session: Session; on
       <div style={{ display: "flex", flex: 1, gap: 12, minHeight: 0 }}>
         {showCaps && <CapabilitiesPanel folder={session.folder} live={caps} grounding="cli" onInsert={(t) => { setInput(t); taRef.current?.focus(); }} />}
         <div style={{ display: "flex", flexDirection: "column", flex: 1, gap: 10, minHeight: 0, minWidth: 0 }}>
-      <div className="panel" style={{ flex: 1, overflowY: "auto", padding: 16, display: "flex", flexDirection: "column", gap: 12 }}>
+      <div className="panel" style={{ flex: 1, overflowY: "auto", overflowX: "hidden", minWidth: 0, padding: 16, display: "flex", flexDirection: "column", gap: 12 }}>
         {session.messages.length === 0 && !busy && (
           <p style={{ color: "var(--text-dim)" }}>Your Claude subscription. <code>@file</code>, <code>/</code> for commands, <code>🧩 tools</code> for MCP/skills/agents. Off the spend meter.</p>
         )}
         {session.messages.map((m, i) => (
-          <div key={i} style={{ alignSelf: m.role === "user" ? "flex-end" : "flex-start", maxWidth: "80%" }}>
+          <div key={i} style={{ alignSelf: m.role === "user" ? "flex-end" : "flex-start", maxWidth: "min(80%, 720px)", minWidth: 0 }}>
             <p className="data" style={{ margin: "0 0 2px", textAlign: m.role === "user" ? "right" : "left" }}>{m.role === "user" ? "you" : "claude"}</p>
-            <div style={{ background: m.role === "user" ? "var(--agent)" : "var(--bg-raise)", color: m.role === "user" ? "#0B0E14" : "var(--text)", border: m.role === "user" ? "none" : "1px solid var(--line)", borderRadius: 10, padding: "8px 12px", fontSize: 14, lineHeight: 1.5, whiteSpace: m.role === "user" ? "pre-wrap" : "normal" }}>
+            <div style={{ background: m.role === "user" ? "var(--agent)" : "var(--bg-raise)", color: m.role === "user" ? "#0B0E14" : "var(--text)", border: m.role === "user" ? "none" : "1px solid var(--line)", borderRadius: 10, padding: "8px 12px", fontSize: 14, lineHeight: 1.5, overflowWrap: "anywhere", minWidth: 0, whiteSpace: m.role === "user" ? "pre-wrap" : "normal" }}>
               {m.role === "user" ? m.content : <Markdown>{m.content}</Markdown>}
             </div>
           </div>
@@ -275,7 +275,7 @@ export default function ClaudeChat({ session, onUpdate }: { session: Session; on
                 {steps.map((s, i) => <div key={i} style={{ fontFamily: "var(--font-data)" }}>{s}</div>)}
               </div>
             )}
-            {streamText && <div style={{ background: "var(--bg-raise)", border: "1px solid var(--line)", borderRadius: 10, padding: "8px 12px", fontSize: 14, lineHeight: 1.5, whiteSpace: "pre-wrap" }}>{streamText}</div>}
+            {streamText && <div style={{ background: "var(--bg-raise)", border: "1px solid var(--line)", borderRadius: 10, padding: "8px 12px", fontSize: 14, lineHeight: 1.5, overflowWrap: "anywhere", minWidth: 0, whiteSpace: "pre-wrap" }}>{streamText}</div>}
           </div>
         )}
         <div ref={endRef} />

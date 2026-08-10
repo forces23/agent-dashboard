@@ -30,6 +30,9 @@ data/*
 # Written by the app from the Settings page (your own system prompts).
 config/settings.json
 
+# Generated images land here so Next can serve them statically. Output, not source.
+public/media/
+
 # `remember` writes notes here when VAULT_PATH is unset. Real vaults live
 # outside the repo; this is scratch.
 vault-sample/inbox/

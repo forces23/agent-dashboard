@@ -1,13 +1,17 @@
 import { NextResponse } from "next/server";
-import { listModels } from "@/lib/openrouter";
+import { rankedModels } from "@/lib/bench";
 
-// GET /api/models — feeds the sidebar model picker. New OpenRouter models
-// appear here automatically, no code changes needed.
+export const runtime = "nodejs";
+
+// GET /api/models — every tool-capable OpenRouter model, best-graded first.
+// The picker shows the top 10 and searches the rest; the order re-sorts itself as
+// Artificial Analysis grades refresh (every 8h), so the shortlist is never stale.
+// Served from cached grades + the cached price table — no upstream call per request.
 export async function GET() {
   try {
-    const data = await listModels();
-    return NextResponse.json(data);
+    const models = await rankedModels();
+    return NextResponse.json({ models, graded: models.filter((m) => m.index != null).length });
   } catch (err) {
-    return NextResponse.json({ error: String(err) }, { status: 502 });
+    return NextResponse.json({ models: [], error: String(err) }, { status: 502 });
   }
 }

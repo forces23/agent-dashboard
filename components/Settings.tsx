@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
+import RoutingSettings from "./RoutingSettings";
 
 type Server = { name: string; target: string; status: string; connected: boolean; source: string; disabled?: boolean };
 type Cmd = { name: string; description: string; kind?: string };
@@ -73,7 +74,7 @@ export default function Settings() {
     } finally { setBusy(false); }
   }
 
-  const TABS = ["General", "MCP", "Skills & Commands", "Subagents"];
+  const TABS = ["General", "Routing", "MCP", "Skills & Commands", "Subagents"];
 
   return (
     <div style={{ maxWidth: 760, display: "flex", flexDirection: "column", gap: 20 }}>
@@ -90,6 +91,8 @@ export default function Settings() {
           </button>
         ))}
       </div>
+
+      {tab === "Routing" && <RoutingSettings />}
 
       {tab === "MCP" && (
       <section>

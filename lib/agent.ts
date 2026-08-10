@@ -11,11 +11,11 @@ const MAX_STEPS = 16;
 
 // The unified agent loop: any tool-capable model + shared MCP tools + skills +
 // subagents, streamed as SSE (same event shape the chat UIs already parse).
-export async function agentStream({ model, messages, topic, folder }: {
-  model: string; messages: ChatMsg[]; topic?: string; folder?: string;
+export async function agentStream({ model, category, messages, topic, folder }: {
+  model: string; category?: string; messages: ChatMsg[]; topic?: string; folder?: string;
 }): Promise<ReadableStream> {
   const languageModel = resolveModel(model);
-  const { tools, close, sources } = await buildTools({ model: languageModel, folder });
+  const { tools, close, sources, media } = await buildTools({ model: languageModel, folder });
 
   const caps = listCapabilities(folder);
   const ctx = profileContext();
@@ -61,12 +61,15 @@ export async function agentStream({ model, messages, topic, folder }: {
   return new ReadableStream({
     async start(controller) {
       const send = (o: unknown) => { try { controller.enqueue(encoder.encode(`data: ${JSON.stringify(o)}\n\n`)); } catch { /* closed */ } };
+      // Which model actually answered. With Auto the client sent no model at all,
+      // so this is the only way it can label the reply.
+      send({ type: "model", model, category });
       try {
         for await (const part of result.fullStream) {
           const p = part as Record<string, unknown>;
           if (p.type === "text-delta") send({ type: "text", text: (p.text ?? p.delta ?? "") as string });
           else if (p.type === "tool-call") send({ type: "tool-call", tool: p.toolName, args: p.input });
-          else if (p.type === "tool-result") send({ type: "tool-result", tool: p.toolName, sources: sources.drain() });
+          else if (p.type === "tool-result") send({ type: "tool-result", tool: p.toolName, sources: sources.drain(), images: media.drain() });
           else if (p.type === "error") send({ type: "fatal", error: String(p.error) });
         }
         // Hitting the step cap otherwise ends the stream mid-thought with no

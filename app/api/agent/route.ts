@@ -16,12 +16,16 @@ export async function POST(req: NextRequest) {
   if (overLimit()) return json({ error: "Monthly spend limit reached. Raise MONTHLY_SPEND_LIMIT or wait." }, 429);
   const { messages, model, topic, folder } = await req.json();
   let modelId = model as string | undefined;
+  let category: string | undefined;
   if (!modelId) {
     const cat = await classify(messages?.at?.(-1)?.content ?? "");
-    modelId = resolve(cat).model;
+    category = cat;
+    // A category with no `model` (e.g. one that only named a tool) must not kill
+    // the request — fall back to the default rather than 400ing the user.
+    modelId = resolve(cat).model ?? resolve(undefined).model;
   }
   if (!modelId) return json({ error: "No chat model resolved for this request." }, 400);
 
-  const stream = await agentStream({ model: modelId, messages, topic, folder });
+  const stream = await agentStream({ model: modelId, category, messages, topic, folder });
   return new Response(stream, { headers: { "Content-Type": "text/event-stream", "Cache-Control": "no-cache, no-transform", Connection: "keep-alive" } });
 }

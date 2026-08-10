@@ -1,5 +1,6 @@
 import { appendFileSync, readFileSync } from "fs";
 import { join } from "path";
+import { costOf } from "./pricing";
 
 const LOG = join(process.cwd(), "data", "usage.jsonl");
 
@@ -8,6 +9,15 @@ export type UsageEntry = {
   promptTokens: number; completionTokens: number; costUsd: number;
   kind?: string; // grounding calls only: "search" | "fetch" | "feed"
 };
+
+// The AI-SDK chat path can't report cost, so those rows log costUsd: 0. Rather
+// than leaving spend understated, recompute from the tokens we DID log against the
+// cached OpenRouter price table. Applied on read so history is corrected too.
+function withCost(e: UsageEntry): UsageEntry {
+  if (e.costUsd > 0) return e;
+  const c = costOf(e.model, e.promptTokens || 0, e.completionTokens || 0);
+  return c > 0 ? { ...e, costUsd: c } : e;
+}
 
 export function logUsage(e: UsageEntry) {
   appendFileSync(LOG, JSON.stringify(e) + "\n");
@@ -36,7 +46,7 @@ export function monthlySpend(): number {
       .split("\n").filter(Boolean)
       .map((l) => JSON.parse(l) as UsageEntry)
       .filter((e) => e.ts.startsWith(month))
-      .reduce((sum, e) => sum + (e.costUsd || 0), 0);
+      .reduce((sum, e) => sum + (withCost(e).costUsd || 0), 0);
   } catch { return 0; }
 }
 
@@ -47,7 +57,7 @@ export function overLimit(): boolean {
 
 export function readUsage(): UsageEntry[] {
   try {
-    return readFileSync(LOG, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l) as UsageEntry);
+    return readFileSync(LOG, "utf8").split("\n").filter(Boolean).map((l) => withCost(JSON.parse(l) as UsageEntry));
   } catch { return []; }
 }
 

@@ -14,6 +14,8 @@ import { redditConfigured, redditToken, redditHeaders } from "./reddit";
 type Shape = {
   kind?: "rss" | "json";
   url?: string;
+  /** Used when no query is given — search URLs usually 404 on an empty `q`. */
+  urlNoQuery?: string;
   path?: string;                                          // json: dot path to the item array
   fields?: { title?: string; url?: string; text?: string }; // json: per-item field paths
   urlPrefix?: string;                                      // json: for relative links
@@ -91,11 +93,17 @@ async function resolveAuth(feed: Feed): Promise<{ active: Feed; headers: Record<
 
 export async function readFeed(name: string, query = ""): Promise<FeedOutcome> {
   const feeds = listFeeds();
-  const found = feeds.find((f) => f.name.toLowerCase() === name.toLowerCase());
+  // Models guess names ("ai news", "technology"). Take the near miss rather than
+  // failing — the alternative is a cheap model giving up instead of retrying.
+  const want = name.trim().toLowerCase();
+  const found = feeds.find((f) => f.name.toLowerCase() === want)
+    ?? feeds.find((f) => want.includes(f.name.toLowerCase()) || f.name.toLowerCase().includes(want));
   if (!found) return { ok: false, message: `No feed named "${name}". Available: ${feeds.map((f) => f.name).join(", ") || "none"}.` };
 
   const { active: feed, headers, mode } = await resolveAuth(found);
-  const url = feed.url.replace(/\{query\}/g, encodeURIComponent(query));
+  const q = query.trim();
+  const template = (!q && feed.urlNoQuery) ? feed.urlNoQuery : feed.url;
+  const url = template.replace(/\{query\}/g, encodeURIComponent(q));
   // Mode is part of the key: the two endpoints return different shapes.
   const key = `feed:${feed.name}:${mode}:${query.trim().toLowerCase()}`;
   const hit = cacheGet<SearchResult[]>(key, TTL);

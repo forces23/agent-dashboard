@@ -1,36 +1,91 @@
-# Layer 3 — Tier 1 static routing table.
-# The grading loop (Layer 5) updates this file; agents read it, humans approve it.
-# Slugs + relative pricing verified against OpenRouter on 2026-08-03. Re-check
-# before trusting the cost tiers — the model list churns weekly.
-default: general
+# Layer 3 — Tier 1 routing table.
+#
+# Categories declare a GOAL, not a model. The Golden bench (/bench) resolves each
+# goal against published grades every 8 hours and writes the winning slug into the
+# `model:` line below — see data/routing-changes.jsonl for what changed and when.
+# Categories with `pin: true` are never touched automatically.
+#
+# Everything comes from OpenRouter's own API: benchmark scores (intelligence /
+# coding / agentic), price, context, tool support, a reasons-by-default flag, and
+# ranked lists of what people actually use per task. One key, no second provider.
+#
+# goal: agentic   — best at driving tools (this app is tool-driven; usually right)
+#       smartest  — highest intelligence score
+#       coding    — highest coding score
+#       value     — best intelligence per dollar
+#       cheapest  — lowest price that satisfies the constraints
+# constraints:
+#       usedFor      — must rank in that OpenRouter usage category (real-world use,
+#                      much harder to fool than a benchmark)
+#       noReasoning  — exclude reason-by-default models; they burn a small token
+#                      budget on thought and return EMPTY content (measured)
+#       minIndex · maxPrice ($/Mtok in+out) · minContext (tokens)
+#
+# Every candidate must support tool-calling — 67 of ~400 models can't, and the
+# whole runtime (brain, grounding, images) breaks the moment one is selected.
+default: quick
 
 categories:
-  general:
-    model: "google/gemini-2.5-flash-lite"   # ~$0.10/$0.40 per Mtok — cheap, reliable, big context
-    note: "Quick Q&A, summaries, drafts. Also the Tier-2 classifier + bulk model."
-  bulk:
-    model: "google/gemini-2.5-flash-lite"
-    note: "Batch text jobs, classification"
+  instant:
+    goal: cheapest
+    noReasoning: true          # measured: reason-by-default models returned empty content here
+    minIndex: 20
+    model: "openai/gpt-oss-120b"   # cheapest: cheapest that qualifies ($0.21/Mtok) · auto 2026-08-09
+    note: "Snap answers — a fact, a conversion, a one-liner. Speed matters more than depth."
+  quick:
+    goal: value
+    noReasoning: true
+    minIndex: 30
+    model: "google/gemini-2.5-flash"   # chosen in Settings · 2026-08-10
+    pin: true                                # chosen by hand in Settings
+    note: "Everyday questions, summaries, drafts, chit-chat. The default when nothing else fits."
+  deep:
+    goal: smartest
+    maxPrice: 30
+    model: "anthropic/claude-opus-5"   # smartest: highest intelligence index (63.1) · auto 2026-08-09
+    note: "Hard thinking — architecture, strategy, tricky reasoning, anything the user says is complex or important."
   code:
-    model: "qwen/qwen3-coder"                # ~$0.30/$1.00 per Mtok — purpose-built coder
-    note: "Automated code review/refactors (hands-on work goes to Claude Code)"
-  pipeline-heavy:
-    model: "anthropic/claude-sonnet-4.6"     # ~$3/$15 per Mtok, via OpenRouter, per-token
-    note: "Claude inside automated pipelines only. Top rung of the escalation ladder."
+    goal: coding
+    usedFor: programming       # must be a model people really use for code
+    maxPrice: 30
+    model: "anthropic/claude-opus-5"   # coding: top coding index (78.0) · auto 2026-08-09
+    note: "Writing, reviewing, debugging or explaining code."
   research:
-    model: "google/gemini-2.5-flash"         # ~$0.30/$2.50 per Mtok — long-context research
-    note: "The grounded lane: long-context research and anything current (search_web / read_feed / fetch_url). Send 'what's the latest…' here."
-  agent-driver:
-    model: "anthropic/claude-sonnet-4.6"     # reliability over price — Hermes tool loops break on weak function-callers
-    note: "Hermes Agent backbone — pin to a strong single model, never a combo"
+    goal: agentic              # grounded work lives or dies on tool-calling
+    minIndex: 30
+    maxPrice: 8                # reading pages is long-context: cap the per-token cost
+    minContext: 200000
+    model: "qwen/qwen3.8-max"   # agentic: best agentic score (58.4) · auto 2026-08-09
+    note: "Current events, news, web lookups, reading long sources. The grounded lane (search_web / read_feed / fetch_url)."
   image:
-    tool: "image-api"
+    goal: agentic
+    minIndex: 30
+    maxPrice: 3                # it only writes a prompt and calls a tool — don't pay frontier rates
+    model: "deepseek/deepseek-v4-flash-0731"   # agentic: best agentic score (48.4) · auto 2026-08-09
+    note: "Requests to create, generate or edit a picture. The model writes the prompt and calls generate_image."
   video:
-    tool: "video-api"
-  local-private:
-    model: "ollama/qwen3:0.6b"               # local, not OpenRouter — needs LOCAL_AI_BASE_URL up
-    note: "Privacy-sensitive or free bulk work when the MacBook is on. Left UNGROUNDED on purpose — small local models are weak function-callers and won't reliably call search_web."
+    goal: agentic
+    minIndex: 30
+    maxPrice: 3
+    model: "deepseek/deepseek-v4-flash-0731"   # agentic: best agentic score (48.4) · auto 2026-08-09
+    note: "Requests to create a video. No generation tool exists yet — the model should say so rather than pretend."
+  private:
+    model: "ollama/qwen3:0.6b"
+    pin: true
+    note: "Privacy-sensitive work that must stay on this machine. Local Ollama; left ungrounded on purpose — small local models are weak tool-callers."
+
+  # --- internal roles: never offered to the classifier -----------------------
+  classifier:
+    model: "google/gemini-2.5-flash-lite"
+    pin: true
+    internal: true
+    note: "Runs the routing decision itself. PINNED on purpose: it must be a cheap, fast, NON-reasoning model that obeys 'reply with only the category name'. A reasoning model spends the token budget thinking and returns empty content, which silently collapses every request into the default category."
+  agent-driver:
+    model: "anthropic/claude-sonnet-4.6"
+    pin: true
+    internal: true
+    note: "Hermes agent backbone. Reliability over price — tool loops break on weak function-callers, and a benchmark can't see that."
 
 # Escalation ladder: on a hard provider failure or an empty answer, /api/chat
 # re-runs one rung up. cheap -> mid -> premium. See lib/router.ts escalate().
-escalation: ["general", "code", "pipeline-heavy"]
+escalation: ["quick", "code", "deep"]

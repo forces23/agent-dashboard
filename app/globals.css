@@ -21,11 +21,49 @@ h1, h2, h3 { font-family: var(--font-display); font-weight: 500; margin: 0; }
 .panel { background: var(--bg-raise); border: 1px solid var(--line); border-radius: 10px; }
 .data { font-family: var(--font-data); font-size: 12px; color: var(--text-dim); }
 .shell { display: grid; grid-template-columns: 220px 1fr; min-height: 100vh; }
-main { padding: 24px 28px; }
+/* Grid items default to min-width:auto, so a wide child (a long URL, a code block,
+   a table) makes the 1fr column GROW past the viewport and scrolls the whole page
+   sideways. min-width:0 lets the column stay put and the content scroll instead. */
+.shell > * { min-width: 0; }
+main { padding: 24px 28px; min-width: 0; overflow-x: hidden; }
 @media (max-width: 800px) { .shell { grid-template-columns: 1fr; } }
 
+/* Placeholder while an image generates (~30-60s). A blurred gradient that drifts
+   and breathes, so the wait reads as "working" rather than "nothing happened". */
+.img-skeleton {
+  position: relative;
+  overflow: hidden;                 /* keeps the blur from bleeding past the corners */
+  width: 320px; max-width: 100%; aspect-ratio: 1;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--bg-raise);
+  animation: skelBreathe 2.4s ease-in-out infinite;
+}
+.img-skeleton::before {
+  content: "";
+  position: absolute; inset: -40%;   /* oversized so rotation never exposes a corner */
+  background: conic-gradient(from 0deg, var(--core), var(--tool), var(--provider), var(--agent), var(--core));
+  filter: blur(40px);
+  opacity: 0.55;
+  animation: skelDrift 7s linear infinite;
+}
+.img-skeleton > span {
+  position: absolute; inset: 0;
+  display: flex; align-items: center; justify-content: center;
+  font-family: var(--font-data); font-size: 12px; letter-spacing: 0.08em;
+  text-transform: uppercase; color: var(--text);
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.6);
+}
+@keyframes skelDrift { to { transform: rotate(360deg); } }
+@keyframes skelBreathe { 0%, 100% { opacity: 0.8; } 50% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  .img-skeleton, .img-skeleton::before { animation: none; }
+}
+
 /* Markdown rendering for assistant replies. */
-.md { font-size: 14px; line-height: 1.55; }
+/* A URL or long token has no break opportunity, so without this one link can be
+   wider than the screen. `anywhere` also lets the browser shrink-to-fit properly. */
+.md { font-size: 14px; line-height: 1.55; overflow-wrap: anywhere; }
 .md > *:first-child { margin-top: 0; }
 .md > *:last-child { margin-bottom: 0; }
 .md p { margin: 0 0 8px; }

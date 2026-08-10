@@ -6,8 +6,9 @@ import { targetLabel } from "./SessionView";
 
 // Static nav; the Chat section below is the live session list.
 const NAV = [
-  { title: "Console", items: [{ href: "/", label: "Brain map" }, { href: "/brain", label: "Memory" }, { href: "/metrics", label: "Metrics" }, { href: "/bench", label: "Golden bench" }] },
-  { title: "Tools", items: [{ href: "/tools", label: "Image + video jobs" }] },
+  // Gallery sits in Console rather than its own "Tools" section — generation
+  // happens in chat, so this is a place to look at output, not a tool to run.
+  { title: "Console", items: [{ href: "/", label: "Brain map" }, { href: "/brain", label: "Memory" }, { href: "/gallery", label: "Gallery" }, { href: "/metrics", label: "Metrics" }, { href: "/bench", label: "Golden bench" }] },
 ];
 
 export default function Sidebar() {

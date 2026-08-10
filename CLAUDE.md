@@ -84,11 +84,26 @@ One source of truth, so anything set up is usable by every model:
   gracefully). `claude mcp list` also surfaces claude.ai connectors (Claude-only).
 - **Skills/commands**: `~/.claude/skills/*/SKILL.md`, `~/.claude/commands/*.md` (+ project `.claude/…`).
 - **Subagents**: `~/.claude/agents/*.md`. Listed via `/api/commands`, `/api/agents`.
+- **Images** (`lib/image.ts`): `generate_image` + `POST /api/jobs/image`, via OpenRouter's
+  `/api/v1/images`. Text-to-image and image-to-image are the **same call** — `input_references`
+  makes it an edit, and every image model supports it. Local `/media/...` paths are inlined as
+  base64 because OpenRouter can't fetch `localhost`. Output goes to `public/media/` (gitignored)
+  so Next serves it statically. Model via `IMAGE_MODEL` (default `qwen/qwen-image-3`, ~$0.03/image).
+  **This is the only path that logs real spend** — OpenRouter returns `usage.cost`, unlike the
+  AI-SDK chat path's `costUsd: 0`. Guarded by `overLimit()` before it spends.
+- **Weather** (`lib/weather.ts`): `get_weather`, Open-Meteo — free, keyless, no MCP server needed.
+  Location resolves: explicit arg → the profile's `location:` → this machine's IP (`ip-api.com`)
+  → ask. Not logged to `costlog` on purpose: it's unmetered, and a row would skew the search quota.
 - **Grounding** (`lib/search.ts`, `lib/feeds.ts`): `search_web` / `fetch_url` / `read_feed`.
   Feeds are **config, not code** — `config/feeds.yaml`, one parser per `kind` (rss|json).
   Status at `/api/grounding`. Subscription sessions skip these (the `claude` CLI has its own).
 
 ### Memory (brain) vs capability (registry) — keep these apart
+
+`<VAULT>/profile/*.md` is the **always-on** slice — injected into every turn by `profileContext()`,
+so it must stay small (~30-40 lines). `profileField(key)` reads machine-usable frontmatter from it
+(`location`, `timezone`, `units`) so tools can act without the model relaying the value. Long-form
+material goes in normal vault folders and is reached on demand via `search_brain`.
 
 The **brain** is memory: your vault notes, indexed by `lib/brain.ts` (cards + `[[links]]`,
 cached in `data/brain-index.json`), reached via `search_brain` / `read_note` / `remember`.
@@ -127,6 +142,23 @@ demand). Grounding is capability; what it retrieves becomes memory only via `rem
 `OPENROUTER_API_KEY` (cloud backbone) · `ANTHROPIC_API_KEY` (optional; direct Anthropic + Claude
 API switch) · `OLLAMA_BASE_URL`/`LOCAL_AI_BASE_URL` · `VAULT_PATH` · `MONTHLY_SPEND_LIMIT` ·
 `CLAUDE_BIN` (override `claude` path). `config/routing.yaml` = Tier-1 category→model table.
+
+Golden bench (`lib/bench.ts`): model selection from **OpenRouter alone** — no second key.
+`/api/v1/models` carries Artificial Analysis scores (`benchmarks.artificial_analysis`:
+intelligence / coding / **agentic**), design-arena elo, price, context, tool support, and
+`reasoning.default_enabled`. `?category=<programming|technology|science|academia|finance|legal|
+marketing|translation|health|trivia|roleplay>` returns ~20 models ranked by real usage.
+Categories in `config/routing.yaml` declare a **goal** (agentic / smartest / coding / value /
+cheapest) plus constraints (`usedFor`, `noReasoning`, `minIndex`, `maxPrice`, `minContext`); the
+bench resolves each every 8h and **auto-applies** to that file, logging to
+`data/routing-changes.jsonl`. A model breaking its own constraints is evicted immediately;
+otherwise a swap needs a real margin. `classifier` and `agent-driver` are `internal: true`
+(never offered to the router) and pinned.
+
+**`noReasoning` exists for a measured reason:** reason-by-default models spend a small token
+budget on thought and return EMPTY content. That silently collapsed all routing into the default
+category once, and made a "fast" pick return nothing. The flag catches most, not all — verify a
+new pick actually answers.
 
 Grounding: `SEARCH_PROVIDER` (`brave`|`tavily`|`openrouter`; auto-detected from whichever key
 is set) · `BRAVE_API_KEY` / `TAVILY_API_KEY` · `SEARCH_DAILY_LIMIT` (default 100 calls/day).

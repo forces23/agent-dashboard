@@ -3,9 +3,11 @@ import { useEffect, useRef, useState } from "react";
 import Markdown from "./Markdown";
 import ClaudeChat from "./ClaudeChat";
 import CapabilitiesPanel from "./CapabilitiesPanel";
+import ModelPicker from "./ModelPicker";
+import { useSessions, EMPTY_RUN } from "./SessionsProvider";
 
 export type Source = { title: string; url: string };
-export type Msg = { role: "user" | "assistant"; content: string; sources?: Source[] };
+export type Msg = { role: "user" | "assistant"; content: string; sources?: Source[]; images?: string[]; model?: string; category?: string };
 
 export type Target =
   | { kind: "auto" }
@@ -24,7 +26,8 @@ export type Session = {
   compactContext?: string;  // /compact summary, seeded into the next fresh session
 };
 
-// Curated cloud shortlist (full 338-model browser is a later pass).
+// Fallback labels only — the picker (ModelPicker.tsx) lists every tool-capable
+// model, ranked by grade. Kept so a saved session renders a friendly name instantly.
 export const CLOUD_MODELS = [
   { slug: "google/gemini-2.5-flash-lite", label: "Gemini 2.5 Flash Lite" },
   { slug: "qwen/qwen3-coder", label: "Qwen3 Coder" },
@@ -70,6 +73,33 @@ function toolStep(name: string, input: Record<string, unknown> = {}): string {
   return `🔧 ${name}`;
 }
 
+// Shown between the generate_image call and the image arriving — a 30-60s gap that
+// would otherwise look like nothing is happening.
+function ImageSkeleton() {
+  return (
+    <div style={{ marginTop: 8 }}>
+      <div className="img-skeleton" role="status" aria-label="Generating image">
+        <span>generating image…</span>
+      </div>
+    </div>
+  );
+}
+
+// Generated images. A tool's return value goes to the model, not the screen, so
+// these ride the SSE stream separately and render here.
+function Images({ urls }: { urls: string[] }) {
+  return (
+    <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 8 }}>
+      {urls.map((u) => (
+        <a key={u} href={u} target="_blank" rel="noreferrer noopener" title="open full size">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={u} alt="generated" style={{ maxWidth: "100%", maxHeight: 420, borderRadius: 10, border: "1px solid var(--line)", display: "block" }} />
+        </a>
+      ))}
+    </div>
+  );
+}
+
 // Citations for one answer — retrieved claims carry their URL or aren't asserted.
 function Sources({ items }: { items: Source[] }) {
   return (
@@ -93,14 +123,17 @@ export default function SessionView({
   onUpdate: (updater: (s: Session) => Session) => void;
 }) {
   const [input, setInput] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [routed, setRouted] = useState<string | null>(null);
   const [picking, setPicking] = useState(false);
   const [showCaps, setShowCaps] = useState(false);
-  const [streamText, setStreamText] = useState("");
-  const [steps, setSteps] = useState<string[]>([]);
-  const [liveSources, setLiveSources] = useState<Source[]>([]);
+  // The in-flight reply lives in the provider (above the router), so leaving the
+  // page and coming back still shows the stream instead of an empty chat.
+  const { runs, patchRun, endRun } = useSessions();
+  const run = runs[session.id] ?? EMPTY_RUN;
+  const { busy, streamText, steps, liveSources, liveImages, pendingImage, error } = {
+    ...run, liveSources: run.sources, liveImages: run.images,
+  };
+  const setError = (e: string | null) => patchRun(session.id, { error: e });
   const endRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => { endRef.current?.scrollIntoView({ behavior: "smooth" }); }, [session.messages, busy]);
@@ -119,7 +152,9 @@ export default function SessionView({
     const userMsg: Msg = { role: "user", content: text };
     onUpdate((s) => ({ ...s, messages: [...s.messages, userMsg], title: s.messages.length === 0 ? text.slice(0, 40) : s.title }));
     const history = [...session.messages, userMsg];
-    setInput(""); setBusy(true); setError(null); setStreamText(""); setSteps([]); setLiveSources([]);
+    setInput("");
+    patchRun(session.id, { busy: true, error: null, streamText: "", steps: [], sources: [], images: [], pendingImage: false });
+    const stepList: string[] = [];
     try {
       const model = kind === "auto" ? undefined
         : kind === "local" ? `ollama/${(session.target as { model: string }).model}`
@@ -128,9 +163,12 @@ export default function SessionView({
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ messages: history, model, folder: session.folder }),
       });
-      if (!res.ok || !res.body) { const d = await res.json().catch(() => ({})); setError(d?.error ?? `Failed (${res.status})`); setBusy(false); return; }
+      if (!res.ok || !res.body) { const d = await res.json().catch(() => ({})); patchRun(session.id, { error: d?.error ?? `Failed (${res.status})`, busy: false }); return; }
       const reader = res.body.getReader(); const dec = new TextDecoder(); let buf = ""; let acc = "";
       const srcs: Source[] = [];
+      let usedModel: string | undefined;
+      let usedCategory: string | undefined;
+      const imgs: string[] = [];
       // eslint-disable-next-line no-constant-condition
       while (true) {
         const { value, done } = await reader.read(); if (done) break;
@@ -141,22 +179,37 @@ export default function SessionView({
           const line = chunk.startsWith("data:") ? chunk.slice(5).trim() : chunk.trim();
           if (!line) continue;
           let ev: Record<string, unknown>; try { ev = JSON.parse(line); } catch { continue; }
-          if (ev.type === "text") { acc += ev.text as string; setStreamText(acc); }
-          else if (ev.type === "tool-call") { const lbl = toolStep(ev.tool as string, ev.args as Record<string, unknown>); setSteps((st) => (st.includes(lbl) ? st : [...st, lbl])); setRouted(`using ${ev.tool}`); }
+          if (ev.type === "model") {
+            usedModel = ev.model as string; usedCategory = ev.category as string | undefined;
+            patchRun(session.id, { model: usedModel, category: usedCategory });
+            setRouted(usedCategory ? `${usedCategory} → ${usedModel}` : (usedModel ?? null));
+          }
+          else if (ev.type === "text") { acc += ev.text as string; patchRun(session.id, { streamText: acc }); }
+          else if (ev.type === "tool-call") {
+            const lbl = toolStep(ev.tool as string, ev.args as Record<string, unknown>);
+            if (!stepList.includes(lbl)) stepList.push(lbl);
+            setRouted(`using ${ev.tool}`);
+            patchRun(session.id, { steps: [...stepList], ...(ev.tool === "generate_image" ? { pendingImage: true } : {}) });
+          }
           else if (ev.type === "tool-result") {
             const found = (ev.sources as Source[] | undefined) ?? [];
             for (const s of found) if (s?.url && !srcs.some((x) => x.url === s.url)) srcs.push(s);
-            if (found.length) setLiveSources([...srcs]);
+            const pics = (ev.images as string[] | undefined) ?? [];
+            for (const u of pics) if (u && !imgs.includes(u)) imgs.push(u);
+            patchRun(session.id, {
+              sources: [...srcs], images: [...imgs],
+              ...(ev.tool === "generate_image" ? { pendingImage: false } : {}),   // arrived, or failed
+            });
           }
-          else if (ev.type === "fatal") setError(ev.error as string);
+          else if (ev.type === "fatal") patchRun(session.id, { error: ev.error as string });
         }
       }
       setRouted(model ?? "auto");
-      onUpdate((s) => ({ ...s, messages: [...s.messages, { role: "assistant", content: acc || "(no output)", ...(srcs.length ? { sources: srcs } : {}) }] }));
+      onUpdate((s) => ({ ...s, messages: [...s.messages, { role: "assistant", content: acc || "(no output)", ...(srcs.length ? { sources: srcs } : {}), ...(imgs.length ? { images: imgs } : {}), ...(usedModel ? { model: usedModel, category: usedCategory } : {}) }] }));
     } catch (e) {
-      setError(String(e));
+      patchRun(session.id, { error: String(e) });
     } finally {
-      setBusy(false); setStreamText(""); setLiveSources([]);
+      endRun(session.id);
     }
   }
 
@@ -182,23 +235,11 @@ export default function SessionView({
     <div style={{ display: "flex", flexDirection: "column", height: "100%", gap: 10, minWidth: 0 }}>
       {/* Shared header: target dropdown + (folder for subscription surfaces) */}
       <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-        <select
-          value={targetToValue(session.target)}
-          onChange={(e) => onUpdate((s) => ({ ...s, target: valueToTarget(e.target.value) }))}
-          style={{ background: "var(--bg-raise)", color: "var(--text)", border: "1px solid var(--line)", borderRadius: 8, padding: "6px 10px", font: "inherit", fontSize: 13 }}
-        >
-          <optgroup label="Router"><option value="auto">Auto (router)</option></optgroup>
-          <optgroup label="Subscription">
-            <option value="subscription">Claude (subscription)</option>
-          </optgroup>
-          <optgroup label="Cloud (OpenRouter)">
-            {CLOUD_MODELS.map((m) => <option key={m.slug} value={`openrouter:${m.slug}`}>{m.label}</option>)}
-          </optgroup>
-          <optgroup label="Local (Ollama)">
-            {localModels.length === 0 && <option disabled>none found</option>}
-            {localModels.map((m) => <option key={m} value={`local:${m}`}>{m}</option>)}
-          </optgroup>
-        </select>
+        <ModelPicker
+          target={session.target}
+          localModels={localModels}
+          onPick={(t) => onUpdate((s) => ({ ...s, target: t }))}
+        />
 
         {isClaude && (
           <div style={{ display: "flex", border: "1px solid var(--line)", borderRadius: 8, overflow: "hidden" }} title="Claude backend">
@@ -236,33 +277,41 @@ export default function SessionView({
         <div style={{ display: "flex", flex: 1, gap: 12, minHeight: 0 }}>
           {showCaps && <CapabilitiesPanel folder={session.folder} onInsert={(t) => setInput(t)} />}
           <div style={{ display: "flex", flexDirection: "column", flex: 1, gap: 10, minHeight: 0, minWidth: 0 }}>
-          <div className="panel" style={{ flex: 1, overflowY: "auto", padding: 16, display: "flex", flexDirection: "column", gap: 12 }}>
+          <div className="panel" style={{ flex: 1, overflowY: "auto", overflowX: "hidden", padding: 16, display: "flex", flexDirection: "column", gap: 12, minWidth: 0 }}>
             {session.messages.length === 0 && <p style={{ color: "var(--text-dim)" }}>Pick a target above and send a message.</p>}
             {session.messages.map((m, i) => (
-              <div key={i} style={{ alignSelf: m.role === "user" ? "flex-end" : "flex-start", maxWidth: "80%" }}>
-                <p className="data" style={{ margin: "0 0 2px", textAlign: m.role === "user" ? "right" : "left" }}>{m.role === "user" ? "you" : "assistant"}</p>
+              <div key={i} style={{ alignSelf: m.role === "user" ? "flex-end" : "flex-start", maxWidth: "min(80%, 720px)", minWidth: 0 }}>
+                <p className="data" style={{ margin: "0 0 2px", textAlign: m.role === "user" ? "right" : "left" }}
+                  title={m.category ? `routed as "${m.category}"` : undefined}>
+                  {m.role === "user" ? "you" : m.model ? `assistant (${m.model})` : "assistant"}
+                </p>
                 <div style={{
                   background: m.role === "user" ? "var(--core)" : "var(--bg-raise)",
                   color: m.role === "user" ? "#0B0E14" : "var(--text)",
                   border: m.role === "user" ? "none" : "1px solid var(--line)",
                   borderRadius: 10, padding: "8px 12px", fontSize: 14, lineHeight: 1.5,
                   whiteSpace: m.role === "user" ? "pre-wrap" : "normal",
+                  // A pasted URL or stack trace must wrap, not widen the page.
+                  overflowWrap: "anywhere", minWidth: 0, overflowX: "auto",
                 }}>
                   {m.role === "user" ? m.content : <Markdown>{m.content}</Markdown>}
+                  {m.role === "assistant" && m.images?.length ? <Images urls={m.images} /> : null}
                   {m.role === "assistant" && m.sources?.length ? <Sources items={m.sources} /> : null}
                 </div>
               </div>
             ))}
             {busy && (
-              <div style={{ alignSelf: "flex-start", maxWidth: "85%" }}>
-                <p className="data" style={{ margin: "0 0 2px" }}>working…</p>
+              <div style={{ alignSelf: "flex-start", maxWidth: "min(85%, 720px)", minWidth: 0 }}>
+                <p className="data" style={{ margin: "0 0 2px" }} title={run.category ? `routed as "${run.category}"` : undefined}>working… {run.model ? `(${run.model})` : ""}</p>
                 {steps.length > 0 && (
                   <div className="data" style={{ margin: "0 0 6px", display: "flex", flexDirection: "column", gap: 2 }}>
-                    {steps.map((s, i) => <div key={i} style={{ fontFamily: "var(--font-data)" }}>{s}</div>)}
+                    {steps.map((s, i) => <div key={i} style={{ fontFamily: "var(--font-data)", overflowWrap: "anywhere" }}>{s}</div>)}
                   </div>
                 )}
+                {pendingImage && <ImageSkeleton />}
+                {liveImages.length > 0 && <Images urls={liveImages} />}
                 {streamText && (
-                  <div style={{ background: "var(--bg-raise)", border: "1px solid var(--line)", borderRadius: 10, padding: "8px 12px", fontSize: 14, lineHeight: 1.5, whiteSpace: "pre-wrap" }}>
+                  <div style={{ background: "var(--bg-raise)", border: "1px solid var(--line)", borderRadius: 10, padding: "8px 12px", fontSize: 14, lineHeight: 1.5, whiteSpace: "pre-wrap", overflowWrap: "anywhere", minWidth: 0 }}>
                     {streamText}
                     {liveSources.length > 0 && <Sources items={liveSources} />}
                   </div>

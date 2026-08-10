@@ -2,7 +2,7 @@ import { readFileSync } from "fs";
 import { join } from "path";
 import { parse } from "yaml";
 
-type Category = { model?: string; tool?: string; note?: string };
+type Category = { model?: string; note?: string; goal?: string; pin?: boolean; internal?: boolean };
 type RoutingConfig = { default: string; categories: Record<string, Category>; escalation: string[] };
 
 export function loadRouting(): RoutingConfig {
@@ -30,7 +30,12 @@ export function escalate(category: string): string | null {
 // Tier 2: LLM-as-router. A cheap model classifies the prompt into a category.
 export async function classify(prompt: string): Promise<string> {
   const cfg = loadRouting();
-  const cats = Object.keys(cfg.categories).join(", ");
+  // Only user-facing categories: `internal: true` ones (agent-driver) describe a
+  // role the runtime plays, not something a message can ever be *about*.
+  const choices = Object.entries(cfg.categories).filter(([, c]) => !c?.internal);
+  // Give the classifier each category's note. Picking between labelled intents is
+  // a far easier job than picking between bare names.
+  const menu = choices.map(([name, c]) => `- ${name}: ${c?.note ?? name}`).join("\n");
   const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
     method: "POST",
     headers: {
@@ -38,10 +43,14 @@ export async function classify(prompt: string): Promise<string> {
       "Content-Type": "application/json",
     },
     body: JSON.stringify({
-      model: cfg.categories["bulk"]?.model ?? cfg.categories[cfg.default].model,
-      max_tokens: 10,
+      // A dedicated PINNED model does the classifying. It can't be the default
+      // category's model: auto-swap can point that at a reasoning model, which
+      // burns the token budget on thought and returns empty content — every
+      // request then silently falls back to the default category.
+      model: cfg.categories["classifier"]?.model ?? cfg.categories[cfg.default]?.model,
+      max_tokens: 16,
       messages: [
-        { role: "system", content: `Classify the user's request into exactly one of: ${cats}. Reply with only the category name.` },
+        { role: "system", content: `Route the user's request to exactly one category:\n${menu}\n\nReply with only the category name.` },
         { role: "user", content: prompt.slice(0, 2000) },
       ],
     }),
