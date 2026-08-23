@@ -7,6 +7,20 @@ build/
 next-env.d.ts.timestamp
 tsconfig.tsbuildinfo
 
+# --- Python tool environments & caches ---
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# --- generated voice/audio output ---
+generated-speech/
+voice-output/
+audio-cache/
+
 # --- secrets ---
 # .env holds OPENROUTER_API_KEY / TAVILY_API_KEY / ANTHROPIC_API_KEY.
 # .env.example is committed on purpose as the template.

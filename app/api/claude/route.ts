@@ -101,7 +101,7 @@ function streamResponse(args: string[], cwd: string | undefined, signal: AbortSi
   let cancelProcess: (() => void) | undefined;
   const body = new ReadableStream({
     start(controller) {
-      const child = spawn(BIN(), args, { cwd: cwd || homedir(), env: claudeEnv(), detached: process.platform !== "win32" });
+      const child = spawn(/* turbopackIgnore: true */ BIN(), args, { cwd: cwd || homedir(), env: claudeEnv(), detached: process.platform !== "win32" });
       let buf = "";
       let finished = false;
       let failed = false;
@@ -202,7 +202,7 @@ function streamResponse(args: string[], cwd: string | undefined, signal: AbortSi
 
 function runClaude(args: string[], cwd: string | undefined, signal: AbortSignal): Promise<string> {
   return new Promise((resolve, reject) => {
-    const child = spawn(BIN(), args, { cwd: cwd || homedir(), env: claudeEnv(), detached: process.platform !== "win32" });
+    const child = spawn(/* turbopackIgnore: true */ BIN(), args, { cwd: cwd || homedir(), env: claudeEnv(), detached: process.platform !== "win32" });
     let stdout = "";
     let stderr = "";
     let settled = false;

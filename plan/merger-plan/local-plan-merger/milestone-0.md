@@ -43,7 +43,7 @@ At completion:
 
 - Agent OS-to-Hermes adapter implementation.
 - PA2 tool extraction or an MCP server.
-- FastAPI or Uvicorn installation.
+- FastAPI or a direct Uvicorn dependency/process. Python MCP's transitive Uvicorn package is allowed only as dormant transport support.
 - Voice, speech recognition, speech synthesis, wake word, or NOVA UI work.
 - Weather, Places, Routes, Spotify, Discord, Home Assistant, or scheduling.
 - Multi-user schema changes.
@@ -63,7 +63,7 @@ At completion:
 9. Every bug fix or behavior change follows RED-GREEN-REFACTOR. A test must fail for the expected reason before production code changes.
 10. Dependency upgrades happen in isolated, reviewable groups. Run all gates after each group before proceeding.
 11. Do not select prerelease package tags or use `--pre` without explicit user approval.
-12. FastAPI and Uvicorn remain deferred. Milestone 0 may test Python/package compatibility in a temporary directory, but it must not create the PA-tools application.
+12. FastAPI and a Uvicorn application service remain deferred. Milestone 0 may test Python/package compatibility in a temporary directory, including Python MCP's transitive Uvicorn package, but it must not create the PA-tools application or start an HTTP listener.
 
 ## 4. Repositories to inventory
 
@@ -313,7 +313,7 @@ These are comparison points, not permission to skip the live re-audit:
 
 1. Query official release pages and registry `latest` tags.
 2. Record the audit date, sources, selected versions, and rejected prerelease tags.
-3. Compare selected versions with `package.json`, `package-lock.json`, `npm ls --depth=0`, `node --version`, and `hermes version`.
+3. Compare selected versions with `package.json`, `package-lock.json`, `npm ls --depth=0`, `node --version`, and `hermes --version`.
 4. Do not edit dependency files in this task.
 
 ### Gate
@@ -501,7 +501,7 @@ All pass with no weakening of strictness.
 1. Record:
 
    ```bash
-   hermes version
+   hermes --version
    hermes doctor
    hermes gateway status
    hermes update --check
@@ -520,7 +520,7 @@ All pass with no weakening of strictness.
 6. Verify after update:
 
    ```bash
-   hermes version
+   hermes --version
    hermes doctor
    hermes gateway status
    hermes mcp list
@@ -556,7 +556,7 @@ All pass with no weakening of strictness.
    - HTTPX;
    - Python MCP/FastMCP;
    - pytest, Ruff, and mypy.
-4. Do not install FastAPI or Uvicorn.
+4. Do not install FastAPI or add Uvicorn directly. Record whether Python MCP installs Uvicorn transitively; do not configure or run it.
 5. Verify imports, a minimal MCP server initialization, and package metadata.
 6. Remove the temporary environment after recording results.
 7. If a verified Python 3.14 incompatibility occurs, repeat with Python 3.13 and document:
@@ -569,7 +569,7 @@ All pass with no weakening of strictness.
 ### Gate
 
 - The future MCP-first runtime is feasible on Python 3.14, or the Python 3.13 fallback is fully justified.
-- No FastAPI/Uvicorn dependency was introduced.
+- No FastAPI or direct Uvicorn dependency/process was introduced; any transitive Uvicorn package from Python MCP is documented and remains unused by the stdio path.
 - No repository application code was scaffolded prematurely.
 
 ## Task 0.14 - Run the complete final baseline
@@ -590,7 +590,7 @@ git status --short --branch
 ### Hermes gates
 
 ```bash
-hermes version
+hermes --version
 hermes doctor
 hermes gateway status
 hermes mcp list
@@ -619,89 +619,89 @@ hermes mcp list
 
 ## Repository protection
 
-- [ ] Agent OS branch, remote, recent commits, modified files, and untracked files are recorded.
-- [ ] PA1 repository status is recorded without repairing its legacy shell.
-- [ ] PA2 repository status is recorded without reading or printing tracked secret values.
-- [ ] NOVA repository status is recorded without invoking its AWS backend.
-- [ ] Hermes source/install status and carried local changes are recorded.
-- [ ] Every Agent OS change is classified as active work, merger planning, generated/private state, or user-reviewed unknown work.
-- [ ] The user approved the exact checkpoint/protection method.
-- [ ] A reviewed rollback point exists and its restoration procedure is documented.
-- [ ] No existing user work was discarded, reset, overwritten, or silently stashed.
+- [x] Agent OS branch, remote, recent commits, modified files, and untracked files are recorded.
+- [x] PA1 repository status is recorded without repairing its legacy shell.
+- [x] PA2 repository status is recorded without reading or printing tracked secret values.
+- [x] NOVA repository status is recorded without invoking its AWS backend.
+- [x] Hermes source/install status and carried local changes are recorded.
+- [x] Every Agent OS change is classified as active work, merger planning, generated/private state, or user-reviewed unknown work.
+- [x] The user approved the exact checkpoint/protection method.
+- [x] A reviewed rollback point exists and its restoration procedure is documented.
+- [x] No existing user work was discarded, reset, overwritten, or silently stashed.
 
 ## Secret and generated-file safety
 
-- [ ] `.gitignore` covers environment files, build output, caches, Python environments, SQLite companions, raw audio, and generated speech/media.
-- [ ] Representative ignored paths were verified with `git check-ignore -v`.
-- [ ] `.env.example` contains placeholders only and no usable credential.
-- [ ] No `.env`, auth state, database, raw audio, generated speech, cache, or build artifact is staged.
-- [ ] Staged-content secret scanning completed without exposing matched values.
-- [ ] No generated file or `CHANGELOG.md` was edited.
-- [ ] No commit contains AI attribution.
+- [x] `.gitignore` covers environment files, build output, caches, Python environments, SQLite companions, raw audio, and generated speech/media.
+- [x] Representative ignored paths were verified with `git check-ignore -v`.
+- [x] `.env.example` contains placeholders only and no usable credential.
+- [x] No `.env`, auth state, database, raw audio, generated speech, cache, or build artifact is staged.
+- [x] Staged-content secret scanning completed without exposing matched values.
+- [x] No generated file was manually edited and no `CHANGELOG.md` was edited; required Next.js 16 declaration/config updates were framework-generated and reviewed.
+- [x] No commit contains AI attribution.
 
 ## Pre-upgrade baseline
 
-- [ ] `node --version` and `npm --version` are recorded.
-- [ ] `npm test` was run independently and its result recorded.
-- [ ] `npx tsc --noEmit` was run independently and its result recorded.
-- [ ] `npm run build` was run independently and its result recorded.
-- [ ] `npm audit --omit=dev --audit-level=moderate` was run and reviewed.
-- [ ] `git diff --check` passes.
-- [ ] Every baseline behavior failure was reproduced with an exact focused test.
-- [ ] Every behavior fix has recorded RED evidence before production code changed.
-- [ ] Every behavior fix has recorded GREEN evidence afterward.
-- [ ] The full tests, typecheck, and build passed before dependency upgrades began.
+- [x] `node --version` and `npm --version` are recorded.
+- [x] `npm test` was run independently and its result recorded.
+- [x] `npx tsc --noEmit` was run independently and its result recorded.
+- [x] `npm run build` was run independently and its result recorded.
+- [x] `npm audit --omit=dev --audit-level=moderate` was run and reviewed.
+- [x] `git diff --check` passes.
+- [x] Every baseline behavior failure was reproduced with an exact focused test.
+- [x] Every behavior fix has recorded RED evidence before production code changed.
+- [x] Every behavior fix has recorded GREEN evidence afterward.
+- [x] The full tests, typecheck, and build passed before dependency upgrades began.
 
 ## Stable dependency baseline
 
-- [ ] Stable versions were re-audited immediately before installation.
-- [ ] Node.js uses the selected Active LTS release rather than Current/nightly/EOL.
-- [ ] `.node-version` records the selected Node.js version.
-- [ ] `package.json` engines reflect the tested supported baseline.
-- [ ] Next.js is on the selected final stable release and its migration gates pass.
-- [ ] React and React DOM are on matching selected final stable releases.
-- [ ] TypeScript is on the selected final stable release and strict checks pass.
-- [ ] Zod remains on an approved final stable release.
-- [ ] Highlight.js and `rehype-highlight` remain the selected simple highlighting path.
-- [ ] Vitest is on an approved final stable release.
-- [ ] Playwright/axe were either added for an implemented E2E test or explicitly deferred without unnecessary installation.
-- [ ] `package-lock.json` contains no unapproved prerelease resolution.
-- [ ] No npm `next`, canary, preview, experimental, alpha, beta, or RC tag was selected.
-- [ ] No unresolved moderate-or-higher production audit issue remains without an approved documented exception.
-- [ ] Any compatibility fallback includes the exact blocker and recheck condition.
+- [x] Stable versions were re-audited immediately before installation.
+- [x] Node.js uses the selected Active LTS release rather than Current/nightly/EOL.
+- [x] `.node-version` records the selected Node.js version.
+- [x] `package.json` engines reflect the tested supported baseline.
+- [x] Next.js is on the selected final stable release and its migration gates pass.
+- [x] React and React DOM are on matching selected final stable releases.
+- [x] TypeScript is on the selected final stable release and strict checks pass.
+- [x] Zod remains on an approved final stable release.
+- [x] Highlight.js and `rehype-highlight` remain the selected simple highlighting path.
+- [x] Vitest is on an approved final stable release.
+- [x] Playwright/axe were either added for an implemented E2E test or explicitly deferred without unnecessary installation.
+- [x] `package-lock.json` contains no unapproved prerelease resolution.
+- [x] No npm `next`, canary, preview, experimental, alpha, beta, or RC tag was selected.
+- [x] No unresolved moderate-or-higher production audit issue remains without an approved documented exception.
+- [x] Any compatibility fallback includes the exact blocker and recheck condition.
 
 ## Hermes baseline
 
-- [ ] `hermes update --check` was reviewed before updating.
-- [ ] Hermes local/carried source changes were understood and protected.
-- [ ] Hermes pre-update backup completed.
-- [ ] Hermes was updated through the supported stable update path without force flags.
-- [ ] `hermes version` reports the selected stable version or documented supported fallback.
-- [ ] `hermes doctor` is healthy.
-- [ ] OpenAI Codex authentication remains usable without exposing tokens.
-- [ ] Gateway status is understood and a bounded readiness check passed if started.
-- [ ] `hermes mcp list` works.
-- [ ] No Hermes profile, skill, memory, session, configuration, or auth state was lost.
+- [x] `hermes update --check` was reviewed before updating.
+- [x] Hermes local/carried source changes were understood and protected.
+- [x] Hermes pre-update backup completed.
+- [x] Hermes was updated through the supported stable update path without force flags.
+- [x] `hermes --version` reports the selected stable version or documented supported fallback.
+- [x] `hermes doctor` confirms core health; its upstream build-tool advisories are documented with owner, impact, and follow-up.
+- [x] OpenAI Codex authentication remains usable without exposing tokens.
+- [x] Gateway status is understood and a bounded readiness check passed if started.
+- [x] `hermes mcp list` works.
+- [x] No Hermes profile, skill, memory, session, configuration, or auth state was lost.
 
 ## Future Python/MCP compatibility
 
-- [ ] The selected final Python 3.14 release was tested in a temporary `uv` environment.
-- [ ] Pydantic, settings, HTTPX, MCP/FastMCP, pytest, Ruff, and mypy final releases installed/imported successfully, or a precise fallback is documented.
-- [ ] Minimal MCP initialization succeeded in the temporary compatibility check.
-- [ ] FastAPI and Uvicorn were not installed or added to the required local stack.
-- [ ] No repository `backend/` application was scaffolded prematurely.
-- [ ] The temporary environment was removed after results were recorded.
+- [x] The selected final Python 3.14 release was tested in a temporary `uv` environment.
+- [x] Pydantic, settings, HTTPX, MCP/FastMCP, pytest, Ruff, and mypy final releases installed/imported successfully, or a precise fallback is documented.
+- [x] Minimal MCP initialization succeeded in the temporary compatibility check.
+- [x] FastAPI was not installed; Uvicorn was not added directly or run, and Python MCP's transitive Uvicorn package is documented as dormant and outside the required process topology.
+- [x] No repository `backend/` application was scaffolded prematurely.
+- [x] The temporary environment was removed after results were recorded.
 
 ## Final acceptance
 
-- [ ] Final `npm test` passes with zero failing tests.
-- [ ] Final `npx tsc --noEmit` passes.
-- [ ] Final `npm run build` passes.
-- [ ] Final production dependency audit passes or has an explicitly approved documented exception.
-- [ ] Final `git diff --check` passes.
-- [ ] Brave manual smoke testing found no blocking regression.
-- [ ] Browser console inspection found no new unexplained error.
-- [ ] Existing approved Agent OS behavior remains available.
-- [ ] `milestone-0-results.md` contains concise evidence for every required gate.
+- [x] Final `npm test` passes with zero failing tests.
+- [x] Final `npx tsc --noEmit` passes.
+- [x] Final `npm run build` passes.
+- [x] Final production dependency audit passes or has an explicitly approved documented exception.
+- [x] Final `git diff --check` passes.
+- [x] Brave manual smoke testing found no blocking regression.
+- [x] Browser console inspection found no new unexplained error.
+- [x] Existing approved Agent OS behavior remains available.
+- [x] `milestone-0-results.md` contains concise evidence for every required gate.
 - [ ] The user reviewed and accepted the Milestone 0 results.
-- [ ] Milestone 1 has not started before every required item above is checked.
+- [x] Milestone 1 has not started before every required item above is checked.

@@ -16,7 +16,7 @@ function requestOrigin(req: NextRequest): string {
   });
 }
 
-export async function middleware(req: NextRequest) {
+export async function proxy(req: NextRequest) {
   if (PUBLIC_PATHS.has(req.nextUrl.pathname)) return NextResponse.next();
 
   const token = process.env.AGENT_OS_ACCESS_TOKEN;

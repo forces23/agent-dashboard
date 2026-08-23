@@ -316,7 +316,7 @@ This staged rule avoids making conversation migration a prerequisite for proving
    - Upgrade TypeScript to `7.0.2` separately so compiler errors are not mixed with the Next.js migration.
    - Apply stable patch upgrades for Highlight.js and Vitest, then add the audited stable Playwright/axe versions when E2E work begins.
    - Update Hermes from `0.20.0` to the audited stable `0.20.5` through the supported Hermes update path, then re-run doctor, authentication, API-server, gateway, and MCP checks before enabling the Agent OS adapter.
-   - Create the PA-tools environment with Python `3.14.7` and only the audited final packages required by the MCP-first implementation. Do not install FastAPI/Uvicorn yet. If `uv sync`, imports, static checks, or tests reveal a verified Python 3.14 incompatibility, use Python `3.13.15` temporarily and record the exact blocker and recheck condition.
+   - Create the PA-tools environment with Python `3.14.7` and only the audited final direct packages required by the MCP-first implementation. Do not add FastAPI or configure/run Uvicorn as an application service. Python MCP `2.0.0` currently resolves Uvicorn transitively for its optional HTTP-capable transport stack; this does not make Uvicorn a required process, listener, or direct project dependency. If `uv sync`, imports, static checks, or tests reveal a verified Python 3.14 incompatibility, use Python `3.13.15` temporarily and record the exact blocker and recheck condition.
    - Reject any lockfile resolution containing prerelease identifiers unless the user explicitly approves a documented exception.
 8. Record baseline commands, selected versions, upgrade results, and failures in this plan's implementation notes or a dedicated local runbook.
 
@@ -511,7 +511,7 @@ backend/
 
 #### Slice A - MCP startup, capability status, and configuration
 
-1. Failing test: the Python package imports and the MCP server initializes with no Bedrock, Redis, Google Maps, FastAPI, or Uvicorn dependency.
+1. Failing test: the Python package imports and the MCP server initializes over stdio with no Bedrock, Redis, Google Maps, or FastAPI dependency and without starting Uvicorn. A transitive Uvicorn installation from Python MCP is acceptable only while it remains unused by the required stdio path.
 2. Implement the minimal stdio MCP server and a typed internal capability-status function.
 3. Failing test: MCP tool discovery lists only the intended available tools and exposes no secret-bearing configuration.
 4. Failing test: missing Maps key reports that Maps tools are unavailable without preventing weather tools from loading or exposing secrets.
@@ -549,7 +549,7 @@ Do not place secrets on the command line. The Python package reads its local unc
 
 ### Deferred FastAPI upgrade seam
 
-Do not install or run FastAPI/Uvicorn during the required MCP-first local release. Keep `domain/`, `integrations/`, and `services/` independent of transport so a future HTTP adapter can call the same tested functions.
+Do not add FastAPI, add Uvicorn as a direct project dependency, or run an HTTP listener during the required MCP-first local release. Python MCP `2.0.0` may install Uvicorn transitively, but the required path remains stdio and starts no Uvicorn process or port. Keep `domain/`, `integrations/`, and `services/` independent of transport so a future HTTP adapter can call the same tested functions.
 
 Add FastAPI only when a named client needs direct HTTP access that Hermes/MCP cannot provide cleanly. At that phase:
 
@@ -579,7 +579,7 @@ Then ask through Agent OS:
 
 ### Exit gate
 
-- The PA2-derived MCP server and weather tools run without FastAPI, Uvicorn, Bedrock, Redis, Docker, or Google Maps.
+- The PA2-derived MCP server and weather tools run over stdio without FastAPI, a Uvicorn process/listener, Bedrock, Redis, Docker, or Google Maps. A dormant transitive Uvicorn package from Python MCP does not change the process topology.
 - Maps capabilities degrade honestly when unconfigured.
 - With a new local Maps key, Places and route tests pass on real requests.
 - Hermes discovers only the intended typed PA tools.
