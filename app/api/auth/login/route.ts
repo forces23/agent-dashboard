@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { SESSION_COOKIE, sessionDigest } from "@/lib/security";
+import { loginRequestSchema, readValidatedJson } from "@/lib/api-contracts";
 
 export const runtime = "nodejs";
 
@@ -9,13 +10,9 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "AGENT_OS_ACCESS_TOKEN is not configured." }, { status: 503 });
   }
 
-  let token = "";
-  try {
-    const body = await req.json();
-    token = typeof body?.token === "string" ? body.token : "";
-  } catch {
-    return NextResponse.json({ error: "Invalid request." }, { status: 400 });
-  }
+  const parsed = await readValidatedJson(req, loginRequestSchema);
+  if (!parsed.ok) return parsed.response;
+  const { token } = parsed.data;
 
   const supplied = await sessionDigest(token);
   const expected = await sessionDigest(configured);

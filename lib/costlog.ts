@@ -8,6 +8,9 @@ export type UsageEntry = {
   ts: string; model: string; category: string;
   promptTokens: number; completionTokens: number; costUsd: number;
   kind?: string; // grounding calls only: "search" | "fetch" | "feed"
+  sessionId?: string;
+  runId?: string;
+  costSource?: "measured" | "estimated";
 };
 
 // The AI-SDK chat path can't report cost, so those rows log costUsd: 0. Rather
@@ -16,7 +19,7 @@ export type UsageEntry = {
 function withCost(e: UsageEntry): UsageEntry {
   if (e.costUsd > 0) return e;
   const c = costOf(e.model, e.promptTokens || 0, e.completionTokens || 0);
-  return c > 0 ? { ...e, costUsd: c } : e;
+  return c > 0 ? { ...e, costUsd: c, costSource: "estimated" } : e;
 }
 
 export function logUsage(e: UsageEntry) {
@@ -26,8 +29,8 @@ export function logUsage(e: UsageEntry) {
 // Grounding calls are metered by *count*, not dollars — free tiers have a call
 // quota and the AI-SDK path can't compute cost anyway. Logged to the same jsonl
 // so /metrics has one timeline.
-export function logSearch(provider: string, kind: "search" | "fetch" | "feed") {
-  logUsage({ ts: new Date().toISOString(), model: `search:${provider}`, category: "search", promptTokens: 0, completionTokens: 0, costUsd: 0, kind });
+export function logSearch(provider: string, kind: "search" | "fetch" | "feed", attribution?: { sessionId?: string; runId?: string }) {
+  logUsage({ ts: new Date().toISOString(), model: `search:${provider}`, category: "search", promptTokens: 0, completionTokens: 0, costUsd: 0, kind, ...attribution });
 }
 
 export function searchesToday(): number {
@@ -59,6 +62,24 @@ export function readUsage(): UsageEntry[] {
   try {
     return readFileSync(LOG, "utf8").split("\n").filter(Boolean).map((l) => withCost(JSON.parse(l) as UsageEntry));
   } catch { return []; }
+}
+
+export function aggregateSessionUsage(entries: UsageEntry[], sessionId: string) {
+  const scoped = entries.filter((entry) => entry.sessionId === sessionId);
+  const costUsd = scoped.reduce((sum, entry) => sum + (entry.costUsd || 0), 0);
+  const kinds = new Set(scoped.filter((entry) => entry.costUsd > 0).map((entry) => entry.costSource ?? "measured"));
+  return {
+    calls: scoped.length,
+    promptTokens: scoped.reduce((sum, entry) => sum + (entry.promptTokens || 0), 0),
+    completionTokens: scoped.reduce((sum, entry) => sum + (entry.completionTokens || 0), 0),
+    costUsd,
+    costKind: costUsd === 0 ? "unavailable" as const : kinds.size === 1 ? [...kinds][0] : "mixed" as const,
+    byModel: [...new Set(scoped.map((entry) => entry.model))],
+  };
+}
+
+export function sessionUsage(sessionId: string) {
+  return aggregateSessionUsage(readUsage(), sessionId);
 }
 
 type Agg = { calls: number; cost: number; prompt: number; completion: number };

@@ -4,6 +4,11 @@ import { buildTools, listCapabilities } from "./tools";
 import { profileContext } from "./vault";
 import { logUsage } from "./costlog";
 import { defaultSystemPrompt } from "./settings";
+import { encodeSse, type AgentEvent } from "./agent-events";
+import { nextAgentAttempt } from "./agent-retry";
+import { combinedAbortSignal, errorCode, errorMessage, runtimeCancellation, timeoutMs } from "./runtime-control";
+import { workoutAgentContext } from "./workout-context";
+import { workouts } from "./workout-repository";
 
 type ChatMsg = { role: "user" | "assistant" | "system"; content: string };
 
@@ -11,18 +16,20 @@ const MAX_STEPS = 16;
 
 // The unified agent loop: any tool-capable model + shared MCP tools + skills +
 // subagents, streamed as SSE (same event shape the chat UIs already parse).
-export async function agentStream({ model, category, messages, topic, folder }: {
+export async function agentStream({ model, category, messages, topic, folder, signal, manualModel = false, sessionId, runId, onTerminal }: {
   model: string; category?: string; messages: ChatMsg[]; topic?: string; folder?: string;
+  signal?: AbortSignal; manualModel?: boolean; sessionId?: string; runId?: string;
+  onTerminal?: (result: { text: string; status?: "error" | "aborted" | "timeout"; model: string; category?: string; sources: { title: string; url: string }[]; images: string[] }) => void | Promise<void>;
 }): Promise<ReadableStream> {
-  const languageModel = resolveModel(model);
-  const { tools, close, sources, media } = await buildTools({ model: languageModel, folder });
-
   const caps = listCapabilities(folder);
   const ctx = profileContext();
   const parts: string[] = [];
   const sysPrompt = defaultSystemPrompt();
   if (sysPrompt) parts.push(sysPrompt);
   if (ctx) parts.push(`Always-on profile from memory:\n${ctx}`);
+  const latestPrompt = [...messages].reverse().find((message) => message.role === "user")?.content ?? "";
+  const fitnessContext = workoutAgentContext(workouts(), latestPrompt);
+  if (fitnessContext) parts.push(fitnessContext);
   parts.push("Your long-term memory is a linked note vault. Use search_brain(query) to find relevant notes (it returns cards plus notes one link away), read_note(path) to load a note's full text, and remember(...) to save durable facts. Search your memory before answering from assumption.");
   // Grounding is capability, not memory — deliberately its own paragraph so the two
   // never blur (PHASE_2.md). Order matters: memory is free, search is metered.
@@ -47,50 +54,106 @@ export async function agentStream({ model, category, messages, topic, folder }: 
   if (caps.agents.length) parts.push(`Available subagents (delegate with run_subagent): ${caps.agents.join(", ")}.`);
   const system = parts.join("\n\n") || undefined;
 
-  const result = streamText({
-    model: languageModel,
-    system,
-    messages: messages as unknown as ModelMessage[],
-    tools,
-    // Grounded answers chain: search_brain → read_note → search_web → fetch_url ×2
-    // → answer. 10 steps truncated that mid-run; 16 leaves room (PHASE_2.md §D).
-    stopWhen: stepCountIs(MAX_STEPS),
-  });
-
   const encoder = new TextEncoder();
+  const runtime = runtimeCancellation(signal, 300_000);
   return new ReadableStream({
     async start(controller) {
-      const send = (o: unknown) => { try { controller.enqueue(encoder.encode(`data: ${JSON.stringify(o)}\n\n`)); } catch { /* closed */ } };
-      // Which model actually answered. With Auto the client sent no model at all,
-      // so this is the only way it can label the reply.
-      send({ type: "model", model, category });
-      try {
-        for await (const part of result.fullStream) {
-          const p = part as Record<string, unknown>;
-          if (p.type === "text-delta") send({ type: "text", text: (p.text ?? p.delta ?? "") as string });
-          else if (p.type === "tool-call") send({ type: "tool-call", tool: p.toolName, args: p.input });
-          else if (p.type === "tool-result") send({ type: "tool-result", tool: p.toolName, sources: sources.drain(), images: media.drain() });
-          else if (p.type === "error") send({ type: "fatal", error: String(p.error) });
-        }
-        // Hitting the step cap otherwise ends the stream mid-thought with no
-        // explanation — say so instead of implying the answer is complete.
+      const send = (event: AgentEvent) => { try { controller.enqueue(encoder.encode(encodeSse(event))); } catch { /* client disconnected */ } };
+      let currentModel = model;
+      let currentCategory = category;
+      const attemptedModels: string[] = [];
+      let finalReason: "complete" | "aborted" | "error" = "error";
+      let timedOut = false;
+      let accumulatedText = "";
+      let terminalError = "";
+      const accumulatedSources: { title: string; url: string }[] = [];
+      const accumulatedImages: string[] = [];
+
+      while (true) {
+        attemptedModels.push(currentModel);
+        const attempt = attemptedModels.length;
+        send({ type: "model", model: currentModel, category: currentCategory, attempt });
+        let meaningfulOutput = false;
+        let close: (() => Promise<void>) | undefined;
+        const providerSignal = combinedAbortSignal(runtime.signal, timeoutMs(process.env.AGENT_PROVIDER_TIMEOUT_MS, 120_000));
         try {
-          if ((await result.finishReason) === "tool-calls") {
-            send({ type: "text", text: `\n\n_(Stopped at the ${MAX_STEPS}-step limit — this answer may be incomplete.)_` });
+          const languageModel = resolveModel(currentModel);
+          const built = await buildTools({ model: languageModel, folder, signal: providerSignal, sessionId, runId });
+          close = built.close;
+          const result = streamText({
+            model: languageModel,
+            system,
+            messages: messages as unknown as ModelMessage[],
+            tools: built.tools,
+            stopWhen: stepCountIs(12),
+            abortSignal: providerSignal,
+            timeout: { totalMs: timeoutMs(process.env.AGENT_PROVIDER_TIMEOUT_MS, 120_000), toolMs: 30_000 },
+          });
+
+          for await (const part of result.fullStream) {
+            const p = part as Record<string, unknown>;
+            if (p.type === "text-delta") {
+              const text = (p.text ?? p.delta ?? "") as string;
+              if (text) { meaningfulOutput = true; accumulatedText += text; send({ type: "text", text }); }
+            } else if (p.type === "tool-call") {
+              meaningfulOutput = true;
+              send({ type: "tool-call", tool: String(p.toolName ?? "unknown"), args: p.input });
+            } else if (p.type === "tool-result") {
+              meaningfulOutput = true;
+              const sources = built.sources.drain();
+              const images = built.media.drain();
+              accumulatedSources.push(...sources); accumulatedImages.push(...images);
+              send({ type: "tool-result", tool: String(p.toolName ?? "unknown"), sources, images });
+            } else if (p.type === "error") {
+              throw p.error instanceof Error ? p.error : new Error(String(p.error));
+            }
           }
-        } catch { /* provider didn't report one */ }
-        try {
-          const u = await result.usage;
-          logUsage({ ts: new Date().toISOString(), model, category: "agent", promptTokens: u.inputTokens ?? 0, completionTokens: u.outputTokens ?? 0, costUsd: 0 });
-          send({ type: "result", tokens: u.outputTokens ?? 0 });
-        } catch { send({ type: "result", tokens: 0 }); }
-      } catch (e) {
-        send({ type: "fatal", error: String(e) });
-      } finally {
-        await close();
-        send({ type: "done" });
-        controller.close();
+          if ((await result.finishReason) === "tool-calls") {
+            const text = `\n\n_(Stopped at the ${MAX_STEPS}-step limit — this answer may be incomplete.)_`;
+            meaningfulOutput = true;
+            accumulatedText += text;
+            send({ type: "text", text });
+          }
+          try {
+            const usage = await result.usage;
+            logUsage({ ts: new Date().toISOString(), model: currentModel, category: currentCategory ?? "agent", promptTokens: usage.inputTokens ?? 0, completionTokens: usage.outputTokens ?? 0, costUsd: 0, sessionId, runId });
+            send({ type: "result", tokens: usage.outputTokens ?? 0 });
+          } catch { send({ type: "result", tokens: 0 }); }
+          finalReason = "complete";
+          break;
+        } catch (error) {
+          const code = providerSignal.aborted ? errorCode(providerSignal.reason) : errorCode(error);
+          if (code === "aborted" || code === "timeout") {
+            timedOut = code === "timeout";
+            terminalError = errorMessage(providerSignal.reason ?? error);
+            send({ type: "fatal", error: terminalError, code });
+            finalReason = code === "aborted" ? "aborted" : "error";
+            break;
+          }
+          const next = nextAgentAttempt({ category: currentCategory, manualModel, meaningfulOutput, attemptedModels });
+          if (next) {
+            send({ type: "retry", from: currentModel, to: next.model, reason: errorMessage(error), attempt: attempt + 1 });
+            currentModel = next.model;
+            currentCategory = next.category;
+            continue;
+          }
+          terminalError = errorMessage(error);
+          send({ type: "fatal", error: terminalError, code: "provider" });
+          finalReason = "error";
+          break;
+        } finally {
+          if (close) { try { await close(); } catch { /* cleanup must not corrupt stream termination */ } }
+        }
       }
+      if (onTerminal) {
+        const status = finalReason === "complete" ? undefined : finalReason === "aborted" ? "aborted" : timedOut ? "timeout" : "error";
+        const text = status === "error" || status === "timeout" ? `${accumulatedText}${accumulatedText ? "\n\n" : ""}[Run ${status === "timeout" ? "timed out" : "failed"}: ${terminalError || "Runtime failed."}]` : status === "aborted" ? `${accumulatedText}${accumulatedText ? "\n\n" : ""}[Stopped by user.]` : accumulatedText;
+        try { await onTerminal({ text, ...(status ? { status } : {}), model: currentModel, ...(currentCategory ? { category: currentCategory } : {}), sources: accumulatedSources, images: accumulatedImages }); }
+        catch (error) { send({ type: "fatal", error: `Conversation persistence failed: ${errorMessage(error)}`, code: "internal" }); finalReason = "error"; }
+      }
+      send({ type: "done", reason: finalReason });
+      try { controller.close(); } catch { /* response stream was cancelled */ }
     },
+    cancel() { runtime.cancel(); },
   });
 }

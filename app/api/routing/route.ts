@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { routingCategories, setCategoryModel, setCategoryPin, readRoutingRaw } from "@/lib/bench";
 import { readPrices } from "@/lib/pricing";
+import { readValidatedJson, routingRequestSchema } from "@/lib/api-contracts";
 
 export const runtime = "nodejs";
 
@@ -27,8 +28,9 @@ export async function GET() {
 // Setting a model from Settings implies pinning it — otherwise the next 8-hour
 // refresh would quietly overwrite the choice, which would be maddening.
 export async function POST(req: NextRequest) {
-  const { category, model, pin } = await req.json();
-  if (!category) return NextResponse.json({ error: "category required" }, { status: 400 });
+  const parsed = await readValidatedJson(req, routingRequestSchema);
+  if (!parsed.ok) return parsed.response;
+  const { category, model, pin } = parsed.data;
 
   if (typeof model === "string" && model) {
     if (!setCategoryModel(category, model, `chosen in Settings · ${new Date().toISOString().slice(0, 10)}`)) {

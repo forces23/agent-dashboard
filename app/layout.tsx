@@ -1,12 +1,12 @@
 import "./globals.css";
 import "highlight.js/styles/github-dark.css";
-import Sidebar from "@/components/Sidebar";
 import SessionsProvider from "@/components/SessionsProvider";
+import AppShell from "@/components/AppShell";
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
-  title: "Mission Control — Agent OS",
-  description: "Every model, agent, and tool on one screen.",
+  title: "Agent OS // Control Plane",
+  description: "One system for every model, agent, memory, and tool.",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
@@ -14,10 +14,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="en">
       <body>
         <SessionsProvider>
-          <div className="shell">
-            <Sidebar />
-            <main>{children}</main>
-          </div>
+          <AppShell>{children}</AppShell>
         </SessionsProvider>
       </body>
     </html>

@@ -59,12 +59,16 @@ export default function Gallery() {
   const bytes = items.reduce((s, i) => s + i.bytes, 0);
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-      <div>
-        <h2 style={{ fontSize: 20 }}>Gallery</h2>
-        <p className="data" style={{ margin: "4px 0 0" }}>
-          {loaded ? `${items.length} generated · ${money(totalCost)} spent · ${mb(bytes)} on disk` : "loading…"}
-        </p>
+    <div className="rf-surface rf-gallery" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+      <div className="rf-page-header">
+        <div className="rf-page-header__copy">
+          <p className="rf-kicker">Media archive // generated artifacts</p>
+          <h2 className="rf-page-title">Gallery</h2>
+          <p className="data" style={{ margin: "4px 0 0" }}>
+            {loaded ? `${items.length} generated · ${money(totalCost)} spent · ${mb(bytes)} on disk` : "loading…"}
+          </p>
+        </div>
+        <span className="rf-chip">ARCHIVE / {items.length.toString().padStart(3, "0")}</span>
       </div>
 
       {loaded && items.length === 0 && (
@@ -75,7 +79,7 @@ export default function Gallery() {
 
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))", gap: 12 }}>
         {items.map((it, idx) => (
-          <div key={it.file} className="panel" style={{ overflow: "hidden", display: "flex", flexDirection: "column" }}>
+          <div key={it.file} className="panel rf-gallery-card" style={{ overflow: "hidden", display: "flex", flexDirection: "column" }}>
             <div
               onClick={() => setOpenIdx(idx)}
               style={{ cursor: "zoom-in", background: "var(--bg)", aspectRatio: "1", display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden" }}
@@ -103,7 +107,7 @@ export default function Gallery() {
 
       {/* Lightbox */}
       {open && (
-        <div
+        <div className="rf-lightbox"
           onClick={() => setOpenIdx(null)}
           style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.82)", zIndex: 50, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 12, padding: 24 }}
         >

@@ -11,10 +11,11 @@ type Grounding = { provider: string; configured: boolean; feeds: { name: string;
 // commands, subagents — that every model can see. `live` optionally overlays the
 // current model + plugins from a Claude system/init event. `onInsert` lets a
 // clicked skill drop into the chat input.
-export default function CapabilitiesPanel({ folder, live, onInsert, grounding = "tools" }: {
+export default function CapabilitiesPanel({ folder, live, onInsert, onClose, grounding = "tools" }: {
   folder?: string;
   live?: Caps | null;
   onInsert?: (text: string) => void;
+  onClose?: () => void;
   /** Which grounding this surface actually uses: our tools, or the claude CLI's own. */
   grounding?: "tools" | "cli";
 }) {
@@ -34,7 +35,11 @@ export default function CapabilitiesPanel({ folder, live, onInsert, grounding = 
   const mcpList = mcp.length ? mcp : (live?.mcpServers ?? []).map((m) => ({ name: m.name, status: m.status, connected: /connected/i.test(m.status ?? "") }));
 
   return (
-    <div className="panel" style={{ padding: 12, width: 210, flexShrink: 0, overflowY: "auto", display: "flex", flexDirection: "column", gap: 14, fontSize: 12 }}>
+    <aside className="panel rf-capabilities" style={{ padding: 12, width: 220, flexShrink: 0, overflowY: "auto", display: "flex", flexDirection: "column", gap: 14, fontSize: 12 }} aria-label="Systems rack">
+      <div className="rf-terminal-bar" style={{ margin: "-12px -12px 0" }}>
+        <span>SYSTEMS RACK</span>
+        {onClose && <button type="button" className="rf-capabilities__close" onClick={onClose} aria-label="Close systems rack">CLOSE ×</button>}
+      </div>
       <Section title="Grounding">
         {grounding === "cli" ? (
           <div title="The claude CLI does its own web search; the shared runtime's tools are skipped here.">
@@ -46,7 +51,7 @@ export default function CapabilitiesPanel({ folder, live, onInsert, grounding = 
               <span style={{ color: ground.configured ? "var(--provider)" : "var(--agent)" }}>●</span> web: {ground.configured ? ground.provider : "off"}
             </div>
             {ground.configured && <div style={{ fontFamily: "var(--font-data)" }}>{ground.usedToday}/{ground.dailyLimit} today</div>}
-            {ground.feeds.map((f) => <div key={f.name} title={f.note}>📡 {f.name}</div>)}
+            {ground.feeds.map((f) => <div key={f.name} title={f.note}><span className="rf-cap-code">FEED</span> {f.name}</div>)}
           </>
         )}
       </Section>
@@ -61,20 +66,20 @@ export default function CapabilitiesPanel({ folder, live, onInsert, grounding = 
         ))}
       </Section>
       <Section title={`Subagents (${agents.length})`}>
-        {agents.length === 0 ? <Dim>none</Dim> : agents.map((a) => <div key={a.name} title={a.description}>🤖 {a.name}</div>)}
+        {agents.length === 0 ? <Dim>none</Dim> : agents.map((a) => <div key={a.name} title={a.description}><span className="rf-cap-code">AI</span> {a.name}</div>)}
       </Section>
       {live?.plugins?.length ? <Section title={`Plugins (${live.plugins.length})`}>{live.plugins.map((p) => <div key={p.name}>{p.name}</div>)}</Section> : null}
       {live?.model ? <Section title="Model"><div className="data" style={{ fontFamily: "var(--font-data)" }}>{live.model}</div></Section> : null}
-    </div>
+    </aside>
   );
 }
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <div style={{ minWidth: 0 }}>
+    <section className="rf-cap-section" style={{ minWidth: 0 }}>
       <p className="data" style={{ margin: "0 0 4px", textTransform: "uppercase", letterSpacing: "0.06em" }}>{title}</p>
       <div style={{ display: "flex", flexDirection: "column", gap: 2, overflow: "hidden" }}>{children}</div>
-    </div>
+    </section>
   );
 }
 function Dim({ children }: { children: React.ReactNode }) { return <span className="data">{children}</span>; }

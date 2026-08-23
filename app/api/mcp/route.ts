@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { spawn } from "child_process";
 import { parseServerConfig, publicServer, readRegistry, redactMcpTarget, validServerName, writeRegistry } from "@/lib/mcp";
 import { claudeEnv } from "@/lib/claude-env";
+import { mcpPatchRequestSchema, mcpPostRequestSchema, readValidatedJson } from "@/lib/api-contracts";
 
 export const runtime = "nodejs";
 
@@ -24,8 +25,9 @@ export async function GET() {
 
 // POST /api/mcp  { name, config } — add/update a server in the shared registry.
 export async function POST(req: NextRequest) {
-  const { name, config } = await req.json();
-  if (!name || !config) return NextResponse.json({ error: "name and config required" }, { status: 400 });
+  const parsedRequest = await readValidatedJson(req, mcpPostRequestSchema);
+  if (!parsedRequest.ok) return parsedRequest.response;
+  const { name, config } = parsedRequest.data;
   if (typeof name !== "string" || !validServerName(name)) {
     return NextResponse.json({ error: "name must use only letters, numbers, underscores, and hyphens" }, { status: 400 });
   }
@@ -40,7 +42,9 @@ export async function POST(req: NextRequest) {
 
 // PATCH /api/mcp  { name, disabled } — turn a server off without losing its config.
 export async function PATCH(req: NextRequest) {
-  const { name, disabled } = await req.json();
+  const parsedRequest = await readValidatedJson(req, mcpPatchRequestSchema);
+  if (!parsedRequest.ok) return parsedRequest.response;
+  const { name, disabled } = parsedRequest.data;
   const reg = readRegistry();
   if (!name || !reg[name]) return NextResponse.json({ error: "unknown server" }, { status: 404 });
   reg[name] = { ...reg[name], disabled: !!disabled };

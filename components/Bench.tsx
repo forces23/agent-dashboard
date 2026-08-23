@@ -26,17 +26,18 @@ export default function Bench() {
   useEffect(() => load(false), []);
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 16, maxWidth: 1000, minWidth: 0 }}>
-      <div style={{ display: "flex", alignItems: "flex-start", gap: 12 }}>
+    <div className="rf-surface rf-bench" style={{ display: "flex", flexDirection: "column", gap: 16, maxWidth: 1100, minWidth: 0 }}>
+      <div className="rf-page-header" style={{ display: "flex", alignItems: "flex-start", gap: 12 }}>
         <div style={{ flex: 1 }}>
-          <h2 style={{ fontSize: 20 }}>Golden bench</h2>
+          <p className="rf-kicker">Routing matrix // model intelligence</p>
+          <h2 className="rf-page-title">Golden bench</h2>
           <p className="data" style={{ margin: "4px 0 0" }}>
             {r
               ? `${r.graded} models scored · ${r.ranked} ranked by real usage · all from OpenRouter · refreshes every 8h (00:00 / 08:00 / 16:00)${r.gradedAt ? ` · last ${new Date(r.gradedAt).toLocaleString()}` : ""}`
               : "loading…"}
           </p>
         </div>
-        <button onClick={() => load(true)} disabled={busy} className="data"
+        <button onClick={() => load(true)} disabled={busy} className="rf-button"
           style={{ background: "var(--bg-raise)", border: "1px solid var(--line)", color: "var(--text)", borderRadius: 8, padding: "6px 12px", cursor: busy ? "default" : "pointer" }}>
           {busy ? "refreshing…" : "refresh now"}
         </button>
@@ -49,7 +50,7 @@ export default function Bench() {
         </div>
       )}
 
-      <div className="panel" style={{ overflowX: "auto", minWidth: 0 }}>
+      <div className="panel rf-data-table rf-routing-matrix" style={{ overflowX: "auto", minWidth: 0 }}>
         <table style={{ borderCollapse: "collapse", width: "100%", fontSize: 13 }}>
           <thead>
             <tr className="data">

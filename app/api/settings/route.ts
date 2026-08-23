@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { readSettings, writeSettings, type AppSettings } from "@/lib/settings";
+import { readValidatedJson, settingsRequestSchema } from "@/lib/api-contracts";
 
 export const runtime = "nodejs";
 
@@ -10,7 +11,9 @@ export async function GET() {
 
 // POST /api/settings — replace settings.
 export async function POST(req: NextRequest) {
-  const body = (await req.json()) as AppSettings;
+  const parsed = await readValidatedJson(req, settingsRequestSchema);
+  if (!parsed.ok) return parsed.response;
+  const body = parsed.data;
   const next: AppSettings = {
     systemPrompts: Array.isArray(body.systemPrompts) ? body.systemPrompts.filter((p) => p?.name) : [],
     defaultPromptName: body.defaultPromptName,

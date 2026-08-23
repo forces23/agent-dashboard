@@ -50,12 +50,10 @@ Chat is NOT one code path. A session's **target** decides which runtime handles 
    (`lib/tools.ts`). The `auto` target routes here via `config/routing.yaml` (mostly OpenRouter slugs).
    UI: the generic branch of `components/SessionView.tsx`.
 
-`app/api/chat/route.ts` is the **older** plain-completion + routing/escalation path
-(`lib/router.ts`, `lib/openrouter.ts`); the workspace generic chat now uses `/api/agent`, but
-`/api/chat` still backs the Tier-2 classifier and remains for reference.
-
-Both streaming routes emit **SSE** (`data: {json}\n\n`). The UIs parse them the same way; the
-`/api/agent` event shape is `{type: text|tool-call|tool-result|result|fatal|done}`.
+`/api/agent` is the only generic model-execution route. Its auto-routed runs can escalate
+before emitting text or executing a tool; manual model choices and runs with possible effects
+never silently retry. `lib/agent-events.ts` defines the SSE contract and shared decoder used by
+both chat surfaces. `/api/claude` normalizes Claude CLI events into that same contract.
 
 ### Model-id routing convention (`lib/providers.ts`)
 
@@ -70,8 +68,9 @@ Note OpenRouter's Claude is `anthropic/claude-sonnet-4.6` (slash) vs the direct 
 
 ### Workspace UI
 
-`components/SessionsProvider.tsx` holds all sessions in React context, **persisted to
-localStorage** (`agentos.sessions.v1`) — survives reloads incl. Claude `--resume` handles.
+`components/SessionsProvider.tsx` holds an optimistic React cache backed by authenticated
+SQLite conversation APIs (`lib/conversations.ts`). The old `agentos.sessions.v1` localStorage
+value is retained as a lossless, idempotent migration source; SQLite is authoritative after import.
 The sidebar (`Sidebar.tsx`) renders the session list; `Workspace.tsx` renders the active one;
 `SessionView.tsx` dispatches to `ClaudeChat` (subscription) or the generic streaming chat.
 `CapabilitiesPanel.tsx` (the 🧩 left rail) shows the global registry on every session.
@@ -115,11 +114,10 @@ demand). Grounding is capability; what it retrieves becomes memory only via `rem
 ### Memory vault, cost, metrics
 
 - **Vault** (`lib/vault.ts`): `profileContext()` injects `profile/` into every agent turn;
-  everything else is reached on demand through the brain's `search_brain`. (`contextFor(topic)`
-  is the older whole-folder dump, still used by the tool-less `/api/chat`.)
+  everything else is reached on demand through the brain's `search_brain`.
 - **Cost/metrics**: every model call appends to `data/usage.jsonl` (`lib/costlog.ts`).
   `usageMetrics()` → `/api/usage` → the **Metrics** page (`components/Metrics.tsx`, Console).
-  `MONTHLY_SPEND_LIMIT` is enforced (`overLimit()`) in `/api/agent` and `/api/chat`.
+  `MONTHLY_SPEND_LIMIT` is enforced (`overLimit()`) in `/api/agent` and spending tools.
   Known gap: AI-SDK cloud calls log `costUsd: 0` (pricing not computed).
 - **Grounding quota**: web/feed calls log a `category: "search"` row and are capped by
   **call count**, not dollars (`searchOverLimit()`, `SEARCH_DAILY_LIMIT`) — free search
@@ -146,7 +144,8 @@ demand). Grounding is capability; what it retrieves becomes memory only via `rem
 
 `OPENROUTER_API_KEY` (cloud backbone) · `ANTHROPIC_API_KEY` (optional; direct Anthropic + Claude
 API switch) · `OLLAMA_BASE_URL`/`LOCAL_AI_BASE_URL` · `VAULT_PATH` · `MONTHLY_SPEND_LIMIT` ·
-`CLAUDE_BIN` (override `claude` path). `config/routing.yaml` = Tier-1 category→model table.
+`CLAUDE_BIN` (override `claude` path) · `AGENT_OS_DB_PATH` (private SQLite path; Node 22.13+).
+`config/routing.yaml` = Tier-1 category→model table.
 
 Golden bench (`lib/bench.ts`): model selection from **OpenRouter alone** — no second key.
 `/api/v1/models` carries Artificial Analysis scores (`benchmarks.artificial_analysis`:
@@ -157,8 +156,8 @@ Categories in `config/routing.yaml` declare a **goal** (agentic / smartest / cod
 cheapest) plus constraints (`usedFor`, `noReasoning`, `minIndex`, `maxPrice`, `minContext`); the
 bench resolves each every 8h and **auto-applies** to that file, logging to
 `data/routing-changes.jsonl`. A model breaking its own constraints is evicted immediately;
-otherwise a swap needs a real margin. `classifier` and `agent-driver` are `internal: true`
-(never offered to the router) and pinned.
+otherwise a swap needs a real margin. `classifier` is internal (never offered to the router)
+and pinned.
 
 **`noReasoning` exists for a measured reason:** reason-by-default models spend a small token
 budget on thought and return EMPTY content. That silently collapsed all routing into the default

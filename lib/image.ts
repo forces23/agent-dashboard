@@ -33,11 +33,14 @@ function toReference(src: string): { type: "image_url"; image_url: { url: string
   } catch { return null; }
 }
 
-export async function generateImage({ prompt, images = [], aspect }: {
+export async function generateImage({ prompt, images = [], aspect, signal, sessionId, runId }: {
   prompt: string;
   /** http(s) URLs or /media/... paths from earlier generations — turns this into image-to-image. */
   images?: string[];
   aspect?: string;
+  signal?: AbortSignal;
+  sessionId?: string;
+  runId?: string;
 }): Promise<ImageResult> {
   if (!process.env.OPENROUTER_API_KEY) return { ok: false, message: "OPENROUTER_API_KEY is not set." };
   // Images cost real money — respect the same ceiling the chat routes do.
@@ -52,7 +55,7 @@ export async function generateImage({ prompt, images = [], aspect }: {
       method: "POST",
       headers: { Authorization: `Bearer ${process.env.OPENROUTER_API_KEY}`, "Content-Type": "application/json" },
       body: JSON.stringify({ model, prompt, n: 1, ...(aspect ? { aspect_ratio: aspect } : {}), ...(refs.length ? { input_references: refs } : {}) }),
-      signal: AbortSignal.timeout(180_000),   // image models can be slow; don't hang forever
+      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(180_000)]) : AbortSignal.timeout(180_000),
     });
     if (!res.ok) return { ok: false, message: `Image API returned ${res.status}: ${(await res.text()).slice(0, 200)}` };
 
@@ -81,7 +84,7 @@ export async function generateImage({ prompt, images = [], aspect }: {
 
     // Unlike the AI-SDK chat path (which logs costUsd: 0), OpenRouter reports the
     // real dollar figure here — so this is genuine spend, not an estimate.
-    logUsage({ ts: new Date().toISOString(), model, category: "image", promptTokens: 0, completionTokens: 0, costUsd: cost });
+    logUsage({ ts: new Date().toISOString(), model, category: "image", promptTokens: 0, completionTokens: 0, costUsd: cost, costSource: "measured", sessionId, runId });
 
     return { ok: true, url: `/media/${file}`, path: join(MEDIA_DIR, file), cost, model };
   } catch (e) {

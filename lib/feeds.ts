@@ -91,7 +91,7 @@ async function resolveAuth(feed: Feed): Promise<{ active: Feed; headers: Record<
   return { active: { ...feed, ...defined } as Feed, headers: redditHeaders(token), mode: "auth" };
 }
 
-export async function readFeed(name: string, query = ""): Promise<FeedOutcome> {
+export async function readFeed(name: string, query = "", signal?: AbortSignal, attribution?: { sessionId?: string; runId?: string }): Promise<FeedOutcome> {
   const feeds = listFeeds();
   // Models guess names ("ai news", "technology"). Take the near miss rather than
   // failing — the alternative is a cheap model giving up instead of retrying.
@@ -118,7 +118,7 @@ export async function readFeed(name: string, query = ""): Promise<FeedOutcome> {
   };
 
   try {
-    const res = await safeFetch(url, { headers: { Accept: feed.kind === "json" ? "application/json" : "application/rss+xml, application/xml, text/xml", ...headers } });
+    const res = await safeFetch(url, { signal, headers: { Accept: feed.kind === "json" ? "application/json" : "application/rss+xml, application/xml, text/xml", ...headers } });
     if (!res.ok) return stale() ?? { ok: false, message: `Feed "${feed.name}" returned HTTP ${res.status}${res.status === 429 || res.status === 403 ? " (rate-limited — try again later)" : ""}.` };
     const body = await res.text();
     let results = feed.kind === "json" ? parseJson(JSON.parse(body), feed) : parseRss(body);
@@ -129,7 +129,7 @@ export async function readFeed(name: string, query = ""): Promise<FeedOutcome> {
       if (matched.length) results = matched;
     }
     results = results.slice(0, 8);
-    logSearch(`feed:${feed.name}`, "feed");
+    logSearch(`feed:${feed.name}`, "feed", attribution);
     cacheSet(key, results);
     return { ok: true, feed, results, cached: false, at: Date.now() };
   } catch (e) {

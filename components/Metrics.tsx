@@ -27,10 +27,14 @@ export default function MetricsView() {
   const monthTokens = m.monthly.prompt + m.monthly.completion;
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 20, maxWidth: 900 }}>
-      <div>
-        <h2 style={{ fontSize: 20 }}>Metrics</h2>
+    <div className="rf-surface rf-metrics" style={{ display: "flex", flexDirection: "column", gap: 20, maxWidth: 1000 }}>
+      <div className="rf-page-header">
+        <div className="rf-page-header__copy">
+        <p className="rf-kicker">Telemetry // cost and utilization</p>
+        <h2 className="rf-page-title">Metrics</h2>
         <p className="data" style={{ margin: "4px 0 0" }}>Usage from the cost log ({m.month}){m.lastTs ? ` · last call ${new Date(m.lastTs).toLocaleString()}` : ""}.</p>
+        </div>
+        <span className="rf-status rf-status--online">live / 5s</span>
       </div>
 
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(160px,1fr))", gap: 12 }}>
@@ -58,7 +62,7 @@ export default function MetricsView() {
 
 function Card({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div className="panel" style={{ padding: 14, display: "flex", flexDirection: "column", gap: 2 }}>
+    <div className="panel rf-telemetry-card" style={{ padding: 14, display: "flex", flexDirection: "column", gap: 2 }}>
       <p className="data" style={{ margin: 0, textTransform: "uppercase", letterSpacing: "0.06em" }}>{label}</p>
       {children}
     </div>
@@ -72,7 +76,7 @@ function Table({ title, rows }: { title: string; rows: Group[] }) {
   return (
     <div>
       <h3 style={{ fontSize: 15, marginBottom: 8 }}>{title}</h3>
-      <div className="panel" style={{ padding: 0, overflow: "hidden" }}>
+      <div className="panel rf-data-table" style={{ padding: 0, overflow: "hidden" }}>
         <div style={{ display: "grid", gridTemplateColumns: "2fr 1fr 1fr 1fr", padding: "8px 12px", borderBottom: "1px solid var(--line)" }} className="data">
           <span>name</span><span style={{ textAlign: "right" }}>calls</span><span style={{ textAlign: "right" }}>tokens</span><span style={{ textAlign: "right" }}>cost</span>
         </div>

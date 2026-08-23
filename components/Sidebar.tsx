@@ -1,6 +1,7 @@
 "use client";
+import { useEffect, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useSessions } from "./SessionsProvider";
 import { targetLabel } from "./SessionView";
 
@@ -8,12 +9,26 @@ import { targetLabel } from "./SessionView";
 const NAV = [
   // Gallery sits in Console rather than its own "Tools" section — generation
   // happens in chat, so this is a place to look at output, not a tool to run.
-  { title: "Console", items: [{ href: "/", label: "Brain map" }, { href: "/brain", label: "Memory" }, { href: "/gallery", label: "Gallery" }, { href: "/metrics", label: "Metrics" }, { href: "/bench", label: "Golden bench" }] },
+  { title: "Console", items: [{ href: "/", label: "Brain map", code: "01" }, { href: "/fitness", label: "Fitness", code: "02" }, { href: "/brain", label: "Memory", code: "03" }, { href: "/gallery", label: "Gallery", code: "04" }, { href: "/metrics", label: "Metrics", code: "05" }, { href: "/bench", label: "Golden bench", code: "06" }] },
 ];
 
 export default function Sidebar() {
-  const { sessions, activeId, addSession, removeSession, setActiveId, loaded } = useSessions();
+  const { sessions, activeId, addSession, removeSession, setActiveId, loaded, syncError } = useSessions();
   const router = useRouter();
+  const pathname = usePathname();
+  const [query, setQuery] = useState("");
+  const [matches, setMatches] = useState<{ sessionId: string; snippet: string }[]>([]);
+
+  useEffect(() => {
+    if (query.trim().length < 2) { setMatches([]); return; }
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      fetch(`/api/sessions?query=${encodeURIComponent(query.trim())}`, { signal: controller.signal })
+        .then((res) => res.ok ? res.json() : Promise.reject(new Error("Search failed")))
+        .then((data) => setMatches(data.results ?? [])).catch((error) => { if (error.name !== "AbortError") setMatches([]); });
+    }, 180);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [query]);
 
   function open(id: string) { setActiveId(id); router.push("/workspace"); }
   function create() { addSession(); router.push("/workspace"); }
@@ -22,52 +37,71 @@ export default function Sidebar() {
     const data = await res.json().catch(() => ({}));
     if (data.authEnabled) window.location.assign("/login");
   }
+  async function importArchive(file: File) {
+    const text = await file.text();
+    const res = await fetch("/api/sessions/import", { method: "POST", headers: { "Content-Type": "application/json" }, body: text });
+    if (!res.ok) { const data = await res.json().catch(() => ({})); window.alert(data.error || "Import failed"); return; }
+    window.location.reload();
+  }
+  const displayedSessions = query.trim().length >= 2
+    ? matches.flatMap((match) => { const session = sessions.find((candidate) => candidate.id === match.sessionId); return session ? [session] : []; }).filter((session, index, all) => all.findIndex((candidate) => candidate.id === session.id) === index)
+    : sessions;
 
   return (
-    <nav style={{ borderRight: "1px solid var(--line)", padding: "20px 16px", display: "flex", flexDirection: "column", gap: 16, height: "100vh" }}>
-      <div>
-        <h1 style={{ fontSize: 16 }}>Agent OS</h1>
-        <p className="data" style={{ margin: "2px 0 0" }}>mission control</p>
+    <nav className="rf-sidebar" aria-label="Agent OS navigation">
+      <div className="rf-brand">
+        <div className="rf-brand__mark" aria-hidden="true"><span /><span /><span /></div>
+        <div>
+          <p className="rf-kicker">Personal AI control plane</p>
+          <h1>Agent<span>.OS</span></h1>
+          <div className="rf-status rf-status--online">system online</div>
+        </div>
       </div>
 
       {NAV.map((s) => (
         <div key={s.title}>
-          <p className="data" style={{ textTransform: "uppercase", letterSpacing: "0.08em", margin: "0 0 6px" }}>{s.title}</p>
+          <p className="rf-nav-label">{s.title}</p>
           {s.items.map((i) => (
-            <Link key={i.href} href={i.href} style={{ display: "block", padding: "6px 8px", borderRadius: 6, fontSize: 14 }}>{i.label}</Link>
+            <Link key={i.href} href={i.href} className={`rf-nav-link ${pathname === i.href ? "is-active" : ""}`}>
+              <span className="rf-nav-link__code">{i.code}</span><span>{i.label}</span>
+            </Link>
           ))}
         </div>
       ))}
 
       {/* Chat sessions — fill the remaining height and scroll */}
-      <div style={{ display: "flex", flexDirection: "column", gap: 6, flex: 1, minHeight: 0 }}>
+      <div className="rf-session-rack">
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-          <p className="data" style={{ textTransform: "uppercase", letterSpacing: "0.08em", margin: 0 }}>Chat</p>
-          <button onClick={create} className="data" title="New session"
-            style={{ background: "none", border: "1px solid var(--line)", color: "var(--text-dim)", borderRadius: 6, padding: "1px 8px", cursor: "pointer" }}>
-            + new
+          <p className="rf-nav-label" style={{ margin: 0 }}>Channels</p>
+          <button onClick={create} className="rf-button rf-sidebar-new" title="New session">
+            + New
           </button>
         </div>
-        <div style={{ display: "flex", flexDirection: "column", gap: 4, overflowY: "auto", flex: 1, minHeight: 0 }}>
-          {loaded && sessions.map((s) => (
-            <div key={s.id} onClick={() => open(s.id)}
-              style={{ padding: "6px 8px", borderRadius: 6, cursor: "pointer", border: "1px solid", background: s.id === activeId ? "var(--bg-raise)" : "transparent", borderColor: s.id === activeId ? "var(--core)" : "transparent" }}>
-              <div style={{ display: "flex", justifyContent: "space-between", gap: 6 }}>
-                <span style={{ fontSize: 13, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{s.title}</span>
-                <span onClick={(e) => { e.stopPropagation(); removeSession(s.id); }} className="data" style={{ cursor: "pointer" }} title="Close session">✕</span>
-              </div>
-              <span className="data" style={{ fontSize: 11 }}>{targetLabel(s.target)}</span>
+        <div style={{ display: "flex", gap: 5 }}>
+          <input value={query} onChange={(event) => setQuery(event.target.value)} className="rf-input" type="search" placeholder="Search transcripts" aria-label="Search conversation transcripts" style={{ minWidth: 0, width: "100%", padding: "6px 8px" }} />
+          {activeId && <a className="rf-button" href={`/api/sessions/${activeId}/export`} title="Export active conversation" aria-label="Export active conversation">↓</a>}
+          <label className="rf-button" title="Import conversation archive" aria-label="Import conversation archive" style={{ cursor: "pointer" }}>↑<input type="file" accept="application/json,.json" hidden onChange={(event) => { const file = event.target.files?.[0]; if (file) void importArchive(file); }} /></label>
+        </div>
+        <div className="rf-session-list">
+          {syncError && <div role="alert" className="data" style={{ color: "var(--danger, #ff6b8a)", padding: "8px" }}>{syncError} Reload to retry; the local backup was retained.</div>}
+          {loaded && displayedSessions.map((s) => (
+            <div key={s.id} className={`rf-session ${s.id === activeId ? "is-active" : ""}`}>
+              <button onClick={() => open(s.id)} className="rf-session__open" aria-current={s.id === activeId ? "page" : undefined}>
+                <span className="rf-session__title">{s.title}</span>
+                <span className="data rf-session__target">{targetLabel(s.target)}</span>
+                {query.trim().length >= 2 && <span className="data" style={{ fontSize: 9, color: "var(--text-dim)" }}>{matches.find((match) => match.sessionId === s.id)?.snippet}</span>}
+              </button>
+              <button onClick={() => removeSession(s.id)} className="rf-session__close" title="Close session" aria-label={`Close ${s.title}`}>×</button>
             </div>
           ))}
         </div>
       </div>
 
-      <div style={{ display: "flex", alignItems: "center", borderTop: "1px solid var(--line)" }}>
-        <Link href="/settings" style={{ display: "flex", alignItems: "center", gap: 6, flex: 1, padding: "8px", fontSize: 13, color: "var(--text-dim)" }}>
-          ⚙ Settings
+      <div className="rf-sidebar-footer">
+        <Link href="/settings" className={pathname === "/settings" ? "is-active" : ""}>
+          <span className="rf-nav-link__code">SYS</span> Settings
         </Link>
-        <button onClick={() => void logout()} className="data" title="Lock Agent OS"
-          style={{ background: "none", border: 0, color: "var(--text-dim)", padding: 8, cursor: "pointer" }}>lock</button>
+        <button onClick={() => void logout()} className="data" title="Lock Agent OS">LOCK</button>
       </div>
     </nav>
   );

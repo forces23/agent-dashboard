@@ -9,7 +9,7 @@ export default function Workspace() {
   const active = sessions.find((s) => s.id === activeId) ?? null;
   if (!active) return <p style={{ color: "var(--text-dim)" }}>No session selected — use “+ new” in the sidebar.</p>;
   return (
-    <div style={{ height: "calc(100vh - 48px)" }}>
+    <div className="rf-workspace-main" style={{ height: "calc(100vh - 52px)" }}>
       <SessionView key={active.id} session={active} localModels={localModels} onUpdate={(u) => updateSession(active.id, u)} />
     </div>
   );

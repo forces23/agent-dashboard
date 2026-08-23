@@ -53,6 +53,8 @@ Use sparingly:
 
 The result should feel like a serious 2090s research console interpreted through late-1980s vector terminals and early-2000s digital graphics—not a cyberpunk game landing page.
 
+The chat should specifically feel like a modern command terminal: a focused transcript viewport, prompt/channel labels, live execution traces, a command-line-style composer, and a restrained streaming cursor. It should borrow the clarity and immediacy of a terminal without forcing long assistant answers into tiny monospace text or pretending normal prose is raw shell output.
+
 ### Core visual language
 
 - **Background:** ink navy `#070914`, raised surface `#0D1224`, secondary surface `#11182D`.
@@ -64,6 +66,7 @@ The result should feel like a serious 2090s research console interpreted through
 - **Structure:** blue-gray lines around `rgba(126, 157, 201, 0.20)`.
 - **Geometry:** 0–4px radii for technical controls; 10px only where content such as media benefits from softer containment; one clipped corner per major panel.
 - **Typography:** retain a readable grotesk body, a geometric display face, and monospace telemetry. Do not use a novelty sci-fi font for paragraphs.
+- **Chat terminal convention:** use monospace for prompt labels, timestamps, model/tool metadata, commands, file paths, status traces, and the composer prefix; keep answer prose in the readable body face.
 - **Motion:** restrained scan/pulse/trace effects only for live activity. Every animation must stop under `prefers-reduced-motion`.
 
 ### Information hierarchy
@@ -175,17 +178,31 @@ The result should feel like a serious 2090s research console interpreted through
    - provider/API/subscription mode as segmented signal switches;
    - tools, permissions, folder, routing result, and cost as telemetry chips.
 2. Convert the message scroller into an inset terminal viewport with corner coordinates, subtle grid edge treatment, and a clear content column.
+   - Add a compact terminal title strip such as `AGENT.OS // SESSION CHANNEL` with connection/model state.
+   - Use stable channel prompts such as `YOU ›` and `AGENT ›` rather than decorative emoji labels.
+   - Give the viewport a subtle inner glow and top/bottom fade, while keeping the reading area flat and high-contrast.
 3. Restyle user and assistant messages:
    - assistant: dark technical frame with cyan/violet edge signal;
    - user: compact right-aligned ultraviolet panel, avoiding large saturated fills;
    - metadata: uppercase monospace channel labels with model/category indicators.
 4. Present tool/subagent activity as a live event trace with dots/lines, not a loose emoji list. Keep raw text readable and selectable.
-5. Turn the composer into a “command input” dock with a strong focus state, keyboard hint, send signal button, and suggestion menu that uses the same terminal vocabulary.
+   - Format traces like terminal events (`EXEC`, `READ`, `TOOL`, `ROUTE`, `DONE`) with timestamps or sequence marks where useful.
+   - Use a restrained blinking block/caret only while output is actively streaming; disable it for reduced motion.
+5. Turn the composer into a “command input” dock with a visible prompt glyph, strong focus state, keyboard hint, send/execute signal button, and suggestion menu that uses the same terminal vocabulary.
+   - The input should feel like issuing an instruction, but remain a normal multiline textarea with paste, selection, screen-reader labels, and mobile support.
+   - Rename the visual action from generic `Send` to `Run` or `Execute` only if usability testing shows the meaning remains obvious; otherwise retain `Send` and style it as the execution control.
 6. Restyle `CapabilitiesPanel` as a collapsible systems rack with sections, connection LEDs, counts, and selected insertion feedback.
 7. Restyle `ModelPicker` as a searchable channel matrix while retaining keyboard escape/outside-click behavior and all ranking data.
 8. Create a purposeful empty state: short orientation, three starter actions, and a subtle wireframe/crosshair motif—no marketing hero.
 9. Apply the same structure to both generic agent and Claude subscription branches so they feel like one product.
 10. Verify code blocks, long URLs, source lists, images, autocomplete, busy states, errors, and mobile composer behavior.
+
+**Terminal-vibe guardrails:**
+
+- Do not render every answer as green monospace text.
+- Do not add fake boot logs, fake typing delays, or decorative command output that could be confused with real tool activity.
+- Preserve markdown hierarchy, links, tables, code blocks, citations, generated images, and text selection.
+- Keep the transcript visually calmer than the toolbar and live execution trace.
 
 **Behavior acceptance:** Streaming, tool activity, citations, generated images, commands, `@file`, model selection, permissions, folder picking, and session persistence remain unchanged.
 

@@ -47,7 +47,7 @@ Ships:
 
 Detailed acceptance criteria: [PHASE_1.md](./PHASE_1.md).
 
-### Phase 2 — One canonical agent runtime
+### Phase 2 — One canonical agent runtime ✅
 
 **Goal:** remove competing truths about chat execution.
 
@@ -58,7 +58,9 @@ Detailed acceptance criteria: [PHASE_1.md](./PHASE_1.md).
 - Mark `/api/chat` legacy, migrate remaining callers, then remove it.
 - Resolve or remove the unused `agent-driver` routing concept.
 
-### Phase 3 — Durable conversations
+Detailed acceptance criteria: [PHASE_2.md](./PHASE_2.md).
+
+### Phase 3 — Durable conversations ✅
 
 **Goal:** make sessions dependable rather than browser-local prototypes.
 
@@ -67,6 +69,8 @@ Detailed acceptance criteria: [PHASE_1.md](./PHASE_1.md).
 - Add generic context compaction with visible summaries and token budgets.
 - Add session search and per-session usage/cost.
 - Migrate existing `localStorage` sessions without data loss.
+
+Detailed acceptance criteria and operations: [PHASE_3.md](./PHASE_3.md).
 
 ### Phase 4 — Honest, capability-aware shell
 

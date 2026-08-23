@@ -14,6 +14,7 @@ The v2 direction and delivery phases live in [`plan/v2/ROADMAP.md`](plan/v2/ROAD
 - Image generation and a generated-media gallery.
 - Usage metrics, spend limits, and benchmark-assisted routing.
 - V2 production login, same-origin mutation protection, filesystem roots, and redacted MCP status.
+- Durable SQLite conversations with lossless browser migration, FTS transcript search, versioned export/import, visible compaction, token budgets, and per-session usage.
 
 ## Local development
 
@@ -58,17 +59,28 @@ Cookie-authenticated state-changing API requests require a same-origin `Origin` 
 ## Runtime map
 
 - `app/api/agent/route.ts` + `lib/agent.ts` — primary OpenRouter/Ollama/direct-Anthropic agent loop.
-- `app/api/claude/route.ts` — secondary Claude-subscription CLI stream.
+- `app/api/claude/route.ts` — secondary Claude-subscription CLI stream, normalized to the shared event contract.
+- `lib/agent-events.ts` + `lib/api-contracts.ts` — typed SSE transport and strict public request schemas.
+- `lib/runtime-control.ts` + `lib/agent-retry.ts` — cancellation, timeouts, and safe pre-output escalation.
 - `lib/tools.ts` — memory, grounding, media, weather, skills, subagents, and MCP tool plane.
 - `lib/brain.ts` + `lib/vault.ts` — linked markdown memory and always-on profile.
 - `lib/router.ts` + `lib/bench.ts` — task classification and model selection.
 - `lib/security.ts` + `middleware.ts` — production access and request boundary.
 - `lib/filesystem-security.ts` — approved local filesystem roots.
-- `components/SessionsProvider.tsx` — current browser-local session store (scheduled for v2 replacement).
+- `lib/conversations.ts` + `app/api/sessions/**` — versioned private SQLite storage, search, transfer, compaction, and usage APIs.
+- `components/SessionsProvider.tsx` — optimistic session cache and one-time `agentos.sessions.v1` importer; SQLite is authoritative.
+
+## Durable conversation operations
+
+Conversation data defaults to `data/agent-os.sqlite` and never belongs under `public/`. Set `AGENT_OS_DB_PATH` to a path on a persistent local volume when deploying. Node 22.13 or newer is required for built-in `node:sqlite`.
+
+On first browser load, legacy `agentos.sessions.v1` data is validated and imported idempotently. The original localStorage value is deliberately retained; only a separate acknowledgement marker is written after the server confirms the import. The sidebar provides transcript search plus JSON export/import controls. Archives contain private conversation content and local metadata, so handle them as sensitive files.
+
+SQLite starts with foreign keys, WAL journaling, a busy timeout, schema-version tracking, and transactional multi-record changes. Back up the database and its `-wal`/`-shm` companions together while the server is running, or stop the server before copying the main file.
 
 ## Important limitations
 
-- Generic sessions are still stored in browser `localStorage` and send full history each turn.
-- `/api/chat` is a legacy completion/escalation path; `/api/agent` is canonical but does not yet contain that escalation behavior.
-- The homepage brain map is an architecture visualization, not a live status graph yet.
+- Token totals are measured when providers report them; cloud cost is clearly labeled estimated when derived from cached pricing, and unavailable when attribution is not reliable.
+- Extractive context compaction is deliberately reversible: original transcript rows remain readable/exportable and the generated boundary is shown as a context-summary message.
+- The system map reports live registry/provider status but is not a process-health monitor.
 - Video generation is not implemented.

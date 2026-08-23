@@ -49,19 +49,19 @@ export default function ModelPicker({ target, localModels, onPick }: {
   const current = targetToValue(target);
 
   return (
-    <div ref={box} style={{ position: "relative" }}>
-      <button onClick={() => setOpen((v) => !v)}
+    <div ref={box} className="rf-model-picker" style={{ position: "relative" }}>
+      <button onClick={() => setOpen((v) => !v)} className="rf-button rf-model-picker__trigger" aria-expanded={open}
         style={{ background: "var(--bg-raise)", color: "var(--text)", border: "1px solid var(--line)", borderRadius: 8, padding: "6px 10px", font: "inherit", fontSize: 13, cursor: "pointer", display: "flex", alignItems: "center", gap: 8, minWidth: 220, textAlign: "left" }}>
         <span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{targetLabel(target)}</span>
         <span className="data">▾</span>
       </button>
 
       {open && (
-        <div className="panel" style={{ position: "absolute", top: "calc(100% + 4px)", left: 0, width: 460, maxWidth: "90vw", zIndex: 40, padding: 8, display: "flex", flexDirection: "column", gap: 6, maxHeight: "70vh" }}>
+        <div className="panel rf-model-picker__menu" style={{ position: "absolute", top: "calc(100% + 4px)", left: 0, width: 460, maxWidth: "90vw", zIndex: 40, padding: 8, display: "flex", flexDirection: "column", gap: 6, maxHeight: "70vh" }}>
           <input
             autoFocus value={q} onChange={(e) => setQ(e.target.value)}
             placeholder={`Search ${models.length} models…`}
-            style={{ background: "var(--bg)", color: "var(--text)", border: "1px solid var(--line)", borderRadius: 6, padding: "6px 9px", font: "inherit", fontSize: 13 }}
+            className="rf-input" style={{ padding: "8px 9px", font: "inherit", fontSize: 13 }}
           />
 
           <div style={{ overflowY: "auto", display: "flex", flexDirection: "column", gap: 1 }}>
@@ -109,7 +109,7 @@ function Item({ label, sub, hint, active, onClick }: {
   label: string; sub?: string; hint?: string; active?: boolean; onClick: () => void;
 }) {
   return (
-    <button onClick={onClick}
+    <button onClick={onClick} className={`rf-model-item ${active ? "is-active" : ""}`}
       style={{ background: active ? "var(--bg)" : "transparent", border: "1px solid", borderColor: active ? "var(--core)" : "transparent", borderRadius: 6, padding: "6px 8px", cursor: "pointer", color: "var(--text)", textAlign: "left", display: "flex", alignItems: "baseline", gap: 8, width: "100%", font: "inherit", fontSize: 13 }}>
       <span style={{ flex: 1, minWidth: 0 }}>
         <span style={{ display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{label}</span>

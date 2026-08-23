@@ -26,12 +26,12 @@ const describe = (code: number) => CODES[code] ?? "unsettled";
 
 type Place = { label: string; lat: number; lon: number };
 
-async function geocode(query: string): Promise<Place | null> {
+async function geocode(query: string, signal?: AbortSignal): Promise<Place | null> {
   const key = `geo:${query.trim().toLowerCase()}`;
   const hit = cacheGet<Place>(key, PLACE_TTL);
   if (hit) return hit.data;
   try {
-    const res = await safeFetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(query)}&count=1`);
+    const res = await safeFetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(query)}&count=1`, { signal });
     if (!res.ok) return null;
     const data = await res.json() as { results?: { name: string; admin1?: string; country?: string; latitude: number; longitude: number }[] };
     const r = data.results?.[0];
@@ -47,11 +47,11 @@ async function geocode(query: string): Promise<Place | null> {
 
 // Where the machine is, by IP. No browser permission prompt, no HTTPS requirement —
 // which is why this beats navigator.geolocation for a server-side tool.
-async function locateByIp(): Promise<Place | null> {
+async function locateByIp(signal?: AbortSignal): Promise<Place | null> {
   const hit = cacheGet<Place>("geo:self", IP_TTL);
   if (hit) return hit.data;
   try {
-    const res = await safeFetch("http://ip-api.com/json/");
+    const res = await safeFetch("http://ip-api.com/json/", { signal });
     if (!res.ok) return null;
     const d = await res.json() as { status?: string; city?: string; regionName?: string; country?: string; lat?: number; lon?: number };
     if (d.status !== "success" || typeof d.lat !== "number" || typeof d.lon !== "number") return null;
@@ -65,18 +65,18 @@ async function locateByIp(): Promise<Place | null> {
 }
 
 // Explicit argument → the profile's `location:` → this machine's IP → ask.
-async function resolvePlace(location?: string): Promise<Place | null> {
-  if (location?.trim()) return geocode(location);
+async function resolvePlace(location?: string, signal?: AbortSignal): Promise<Place | null> {
+  if (location?.trim()) return geocode(location, signal);
   const home = profileField("location");
   if (home) {
-    const place = await geocode(home);
+    const place = await geocode(home, signal);
     if (place) return place;
   }
-  return locateByIp();
+  return locateByIp(signal);
 }
 
-export async function getWeather(location?: string): Promise<string> {
-  const place = await resolvePlace(location);
+export async function getWeather(location?: string, signal?: AbortSignal): Promise<string> {
+  const place = await resolvePlace(location, signal);
   if (!place) {
     return location
       ? `Couldn't find "${location}" — try a city name, or "city, state".`
@@ -95,7 +95,7 @@ export async function getWeather(location?: string): Promise<string> {
     + "&timezone=auto&forecast_days=2";
 
   try {
-    const res = await safeFetch(url);
+    const res = await safeFetch(url, { signal });
     if (!res.ok) return `Weather service returned HTTP ${res.status}.`;
     const d = await res.json() as {
       current: { temperature_2m: number; apparent_temperature: number; relative_humidity_2m: number; weather_code: number; wind_speed_10m: number };

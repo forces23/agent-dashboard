@@ -35,11 +35,13 @@ export default function LoginPage() {
   }
 
   return (
-    <div style={{ position: "fixed", inset: 0, zIndex: 1000, background: "var(--bg)", display: "grid", placeItems: "center", padding: 24 }}>
-      <form onSubmit={submit} className="panel" style={{ width: "min(420px, 100%)", padding: 24, display: "flex", flexDirection: "column", gap: 14 }}>
-        <div>
-          <h1 style={{ fontSize: 22 }}>Agent OS</h1>
-          <p className="data" style={{ margin: "4px 0 0" }}>personal AI control plane</p>
+    <div className="rf-login" style={{ position: "fixed", inset: 0, zIndex: 1000, display: "grid", placeItems: "center", padding: 24 }}>
+      <form onSubmit={submit} className="panel rf-login-terminal" style={{ width: "min(450px, 100%)", padding: 0, display: "flex", flexDirection: "column" }}>
+        <div className="rf-terminal-bar">AGENT.OS // SECURE ACCESS</div>
+        <div className="rf-login-terminal__body">
+        <div className="rf-login-identity">
+          <div className="rf-brand__mark" aria-hidden="true"><span /><span /><span /></div>
+          <div><p className="rf-kicker">Personal AI control plane</p><h1>IDENTITY GATE</h1><span className="rf-status rf-status--online">secure channel</span></div>
         </div>
         {setup ? (
           <div style={{ border: "1px solid var(--agent)", borderRadius: 8, padding: 10, color: "var(--agent)", fontSize: 13 }}>
@@ -49,17 +51,18 @@ export default function LoginPage() {
           <>
             <label style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 13 }}>
               Access token
-              <input autoFocus type="password" autoComplete="current-password" value={token} onChange={(e) => setToken(e.target.value)}
+              <input autoFocus type="password" autoComplete="current-password" value={token} onChange={(e) => setToken(e.target.value)} className="rf-input"
                 style={{ background: "var(--bg)", color: "var(--text)", border: "1px solid var(--line)", borderRadius: 8, padding: "10px 12px", font: "inherit" }} />
             </label>
-            <button disabled={busy || !token} type="submit"
-              style={{ background: "var(--core)", color: "#0B0E14", border: 0, borderRadius: 8, padding: "10px 14px", fontWeight: 700, cursor: busy ? "default" : "pointer", opacity: busy || !token ? 0.55 : 1 }}>
-              {busy ? "Unlocking…" : "Unlock"}
+            <button disabled={busy || !token} type="submit" className="rf-button rf-button--primary"
+              style={{ padding: "10px 14px", opacity: busy || !token ? 0.45 : 1 }}>
+              {busy ? "NEGOTIATING…" : "UNLOCK CHANNEL"}
             </button>
           </>
         )}
         {error && <div style={{ color: "var(--agent)", fontSize: 13 }}>{error}</div>}
-        <p className="data" style={{ margin: 0 }}>The token is exchanged for an HttpOnly session cookie and is not stored in browser JavaScript.</p>
+        <p className="data" style={{ margin: 0 }}>Token exchange: HttpOnly session cookie. No browser JavaScript storage.</p>
+        </div>
       </form>
     </div>
   );

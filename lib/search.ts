@@ -110,7 +110,7 @@ export async function safeFetch(raw: string, init: RequestInit = {}, hops = 3): 
     const res = await fetch(g.url, {
       ...init,
       redirect: "manual",
-      signal: AbortSignal.timeout(TIMEOUT),
+      signal: init.signal ? AbortSignal.any([init.signal, AbortSignal.timeout(TIMEOUT)]) : AbortSignal.timeout(TIMEOUT),
       headers: { "User-Agent": "agent-os-dashboard/1.0", ...(init.headers ?? {}) },
     });
     if (res.status >= 300 && res.status < 400) {
@@ -141,9 +141,9 @@ function unavailable(why: string): string {
   return `Search unavailable (${why}). Answer from memory and your own knowledge, and say plainly that you could not check the web.`;
 }
 
-async function braveSearch(query: string): Promise<SearchResult[]> {
+async function braveSearch(query: string, signal?: AbortSignal): Promise<SearchResult[]> {
   const url = `https://api.search.brave.com/res/v1/web/search?q=${encodeURIComponent(query)}&count=8`;
-  const res = await safeFetch(url, { headers: { Accept: "application/json", "X-Subscription-Token": process.env.BRAVE_API_KEY ?? "" } });
+  const res = await safeFetch(url, { signal, headers: { Accept: "application/json", "X-Subscription-Token": process.env.BRAVE_API_KEY ?? "" } });
   if (!res.ok) throw new Error(`Brave returned ${res.status}`);
   const data = await res.json() as { web?: { results?: { title?: string; url?: string; description?: string }[] } };
   return (data.web?.results ?? []).map((r) => ({
@@ -151,11 +151,12 @@ async function braveSearch(query: string): Promise<SearchResult[]> {
   })).filter((r) => r.url);
 }
 
-async function tavilySearch(query: string): Promise<SearchResult[]> {
+async function tavilySearch(query: string, signal?: AbortSignal): Promise<SearchResult[]> {
   const res = await safeFetch("https://api.tavily.com/search", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ api_key: process.env.TAVILY_API_KEY ?? "", query, max_results: 8 }),
+    signal,
   });
   if (!res.ok) throw new Error(`Tavily returned ${res.status}`);
   const data = await res.json() as { results?: { title?: string; url?: string; content?: string }[] };
@@ -170,7 +171,7 @@ export type SearchOutcome =
   | { ok: true; results: SearchResult[]; cached: boolean; at: number; provider: Provider }
   | { ok: false; message: string };
 
-export async function searchWeb(query: string): Promise<SearchOutcome> {
+export async function searchWeb(query: string, signal?: AbortSignal, attribution?: { sessionId?: string; runId?: string }): Promise<SearchOutcome> {
   const p = provider();
   if (p === "none") return { ok: false, message: unavailable("no SEARCH_PROVIDER / API key configured") };
   if (p === "openrouter") return { ok: false, message: unavailable("SEARCH_PROVIDER=openrouter grounds inside the model call, so there is no tool to run here — use brave or tavily for inspectable results") };
@@ -181,8 +182,8 @@ export async function searchWeb(query: string): Promise<SearchOutcome> {
   if (hit) return { ok: true, results: hit.data, cached: true, at: hit.at, provider: p };
 
   try {
-    const results = p === "brave" ? await braveSearch(query) : await tavilySearch(query);
-    logSearch(p, "search");
+    const results = p === "brave" ? await braveSearch(query, signal) : await tavilySearch(query, signal);
+    logSearch(p, "search", attribution);
     cacheSet(key, results);
     return { ok: true, results, cached: false, at: Date.now(), provider: p };
   } catch (e) {
@@ -232,14 +233,14 @@ function cleanReddit(t: string): string {
     .trim();
 }
 
-export async function fetchUrl(input: string): Promise<FetchOutcome> {
+export async function fetchUrl(input: string, signal?: AbortSignal, attribution?: { sessionId?: string; runId?: string }): Promise<FetchOutcome> {
   const url = readable(input);
   const key = `fetch:${url.trim()}`;
   const hit = cacheGet<{ text: string; title: string; truncated: boolean }>(key, FETCH_TTL);
   if (hit) return { ok: true, ...hit.data, url, cached: true, at: hit.at };
 
   try {
-    const res = await safeFetch(url, { headers: { Accept: "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5" } });
+    const res = await safeFetch(url, { signal, headers: { Accept: "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5" } });
     if (!res.ok) return { ok: false, message: `Could not read ${url}: HTTP ${res.status}.` };
     const type = res.headers.get("content-type") ?? "";
     if (!/text\/|json|xml/i.test(type)) return { ok: false, message: `Refused ${url}: content-type ${type || "unknown"} is not readable text.` };
@@ -252,7 +253,7 @@ export async function fetchUrl(input: string): Promise<FetchOutcome> {
     const cap = isDiscussion ? DISCUSSION_CHARS : MAX_CHARS;
     const text = full.slice(0, cap);
     const data = { text, title: strip(title), truncated: full.length > cap };
-    logSearch(provider(), "fetch");
+    logSearch(provider(), "fetch", attribution);
     cacheSet(key, data);
     return { ok: true, ...data, url, cached: false, at: Date.now() };
   } catch (e) {

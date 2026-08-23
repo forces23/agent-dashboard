@@ -1,172 +1,292 @@
 "use client";
+
 import { useEffect, useRef, useState } from "react";
+import { SYSTEM_LINKS, SYSTEM_NODES, type SystemNode, type SystemNodeKind } from "@/lib/system-map";
 
-// The signature element of Mission Control: a living map of the Agent OS.
-// Nodes = components, links = real data flows, pulses = context moving.
-// Click a node to isolate its connections; click again to open it.
+type View = { x: number; y: number; scale: number };
+type Drag = { active: boolean; moved: number; x: number; y: number; viewX: number; viewY: number };
+type NodeTelemetry = { metric: string; state: "online" | "optional" | "offline" | "checking" };
 
-type Node = {
-  id: string; x: number; y: number; r: number;
-  color: string; label: string; sub?: string; href?: string;
+const WORLD = { width: 1410, height: 570 };
+const NODE_COLORS: Record<SystemNodeKind, string> = {
+  interface: "#8FA3BF",
+  runtime: "#37E7FF",
+  provider: "#9B6CFF",
+  memory: "#FF4FD8",
+  capability: "#41F0B4",
+  observability: "#FF8A4C",
 };
 
-const COLORS = {
-  core: "#8B7CF6",     // memory vault / grading — signal violet
-  provider: "#2DD4A7", // models & providers — phosphor teal
-  agent: "#F0784A",    // agents — ember
-  tool: "#E066A6",     // generation tools — magenta
-  infra: "#8A93A6",    // interface & control — slate
-};
+function rgba(hex: string, alpha: number) {
+  const r = parseInt(hex.slice(1, 3), 16);
+  const g = parseInt(hex.slice(3, 5), 16);
+  const b = parseInt(hex.slice(5, 7), 16);
+  return `rgba(${r},${g},${b},${alpha})`;
+}
 
-const NODES: Node[] = [
-  { id: "vault",   x: 340, y: 235, r: 17, color: COLORS.core,     label: "Memory vault", sub: "shared brain" },
-  { id: "bench",   x: 195, y: 65,  r: 8,  color: COLORS.core,     label: "Golden bench", sub: "grading loop", href: "/bench" },
-  { id: "dash",    x: 340, y: 75,  r: 12, color: COLORS.infra,    label: "Dashboard", sub: "you are here" },
-  { id: "router",  x: 340, y: 152, r: 10, color: COLORS.infra,    label: "Router" },
-  { id: "discord", x: 480, y: 395, r: 10, color: COLORS.infra,    label: "Discord", sub: "approvals" },
-  { id: "claude",  x: 125, y: 125, r: 11, color: COLORS.provider, label: "Claude Pro", sub: "+ Claude Code" },
-  { id: "openrtr", x: 165, y: 260, r: 13, color: COLORS.provider, label: "OpenRouter", sub: "300+ models" },
-  { id: "ollama",  x: 115, y: 375, r: 9,  color: COLORS.provider, label: "Ollama", sub: "local, optional" },
-  { id: "hermes",  x: 540, y: 170, r: 12, color: COLORS.agent,    label: "Hermes Agent", sub: "daemon" },
-  { id: "n8n",     x: 555, y: 295, r: 11, color: COLORS.agent,    label: "n8n agents", sub: "ops, research" },
-  { id: "imgapi",  x: 235, y: 400, r: 9,  color: COLORS.tool,     label: "Image API", href: "/tools" },
-  { id: "vidapi",  x: 350, y: 420, r: 9,  color: COLORS.tool,     label: "Video API", href: "/tools" },
-];
+function radius(node: SystemNode) {
+  if (node.kind === "runtime") return 23;
+  if (node.kind === "interface" || node.kind === "memory") return 19;
+  return 15;
+}
 
-const LINKS: [string, string][] = [
-  ["dash", "router"], ["router", "vault"],
-  ["router", "claude"], ["router", "openrtr"], ["router", "ollama"],
-  ["vault", "claude"], ["vault", "openrtr"], ["vault", "hermes"],
-  ["vault", "n8n"], ["vault", "ollama"],
-  ["hermes", "openrtr"], ["n8n", "openrtr"],
-  ["dash", "imgapi"], ["dash", "vidapi"],
-  ["router", "imgapi"], ["router", "vidapi"],
-  ["hermes", "discord"], ["n8n", "discord"], ["vidapi", "discord"],
-  ["bench", "vault"], ["bench", "router"],
-  ["dash", "claude"], ["dash", "hermes"],
-];
-
-const W = 680, H = 470;
-
-function hexA(hex: string, a: number) {
-  const r = parseInt(hex.slice(1, 3), 16), g = parseInt(hex.slice(3, 5), 16), b = parseInt(hex.slice(5, 7), 16);
-  return `rgba(${r},${g},${b},${a})`;
+function baselineTelemetry(node: SystemNode): NodeTelemetry {
+  return { metric: node.optional ? "optional path" : "ready", state: node.optional ? "optional" : "online" };
 }
 
 export default function BrainGraph() {
-  const ref = useRef<HTMLCanvasElement>(null);
+  const wrap = useRef<HTMLDivElement>(null);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const size = useRef({ width: 1000, height: 650 });
+  const view = useRef<View>({ x: 0, y: 0, scale: 1 });
+  const drag = useRef<Drag>({ active: false, moved: 0, x: 0, y: 0, viewX: 0, viewY: 0 });
+  const selectedRef = useRef<string | null>(null);
+  const telemetryRef = useRef<Record<string, NodeTelemetry>>({});
+  const initialized = useRef(false);
   const [selected, setSelected] = useState<string | null>(null);
-  const selRef = useRef(selected);
-  selRef.current = selected;
+  const [telemetry, setTelemetry] = useState<Record<string, NodeTelemetry>>(() => Object.fromEntries(SYSTEM_NODES.map((node) => [node.id, baselineTelemetry(node)])));
+
+  selectedRef.current = selected;
+  telemetryRef.current = telemetry;
+
+  const updateTelemetry = (id: string, next: NodeTelemetry) => setTelemetry((current) => ({ ...current, [id]: next }));
 
   useEffect(() => {
-    const cv = ref.current!;
-    const ctx = cv.getContext("2d")!;
-    const dpr = window.devicePixelRatio || 1;
-    cv.width = W * dpr; cv.height = H * dpr;
-    ctx.scale(dpr, dpr);
+    const controller = new AbortController();
+    const json = (url: string) => fetch(url, { signal: controller.signal }).then((response) => response.json());
 
-    const byId = Object.fromEntries(NODES.map((n) => [n.id, n]));
-    const pulses = LINKS.map((l) => ({ l, t: Math.random(), speed: 0.0015 + Math.random() * 0.002 }));
-    let raf = 0;
+    json("/api/brain").then((data) => updateTelemetry("memory-vault", { metric: `${data.cards?.length ?? 0} notes indexed`, state: "online" })).catch(() => {});
+    json("/api/models").then((data) => updateTelemetry("openrouter", { metric: `${data.models?.length ?? 0} tool-capable models`, state: (data.models?.length ?? 0) > 0 ? "online" : "offline" })).catch(() => {});
+    json("/api/models/local").then((data) => updateTelemetry("ollama", { metric: `${data.models?.length ?? 0} local models`, state: (data.models?.length ?? 0) > 0 ? "online" : "optional" })).catch(() => {});
+    json("/api/commands").then((data) => updateTelemetry("skills", { metric: `${data.commands?.length ?? 0} registered`, state: "online" })).catch(() => {});
+    json("/api/agents").then((data) => updateTelemetry("subagents", { metric: `${data.agents?.length ?? 0} registered`, state: "online" })).catch(() => {});
+    json("/api/grounding").then((data) => updateTelemetry("grounding", { metric: data.configured ? `${data.provider} · ${data.usedToday ?? 0}/${data.dailyLimit ?? 100} today` : "search not configured", state: data.configured ? "online" : "optional" })).catch(() => {});
+    json("/api/mcp").then((data) => {
+      const servers = data.servers ?? [];
+      const connected = servers.filter((server: { connected?: boolean }) => server.connected).length;
+      updateTelemetry("mcp", { metric: `${connected}/${servers.length} connected`, state: connected > 0 ? "online" : servers.length ? "offline" : "optional" });
+    }).catch(() => {});
 
-    const drift = (n: Node, time: number) => ({
-      x: n.x + Math.sin(time * 0.0004 + n.id.length) * 3,
-      y: n.y + Math.cos(time * 0.0005 + n.id.length * 2) * 3,
-    });
-
-    const draw = (time: number) => {
-      const sel = selRef.current;
-      ctx.clearRect(0, 0, W, H);
-      const pos: Record<string, { x: number; y: number }> = {};
-      NODES.forEach((n) => (pos[n.id] = drift(n, time)));
-
-      LINKS.forEach(([a, b]) => {
-        const pa = pos[a], pb = pos[b];
-        const active = sel && (a === sel || b === sel);
-        const mx = (pa.x + pb.x) / 2 + (pa.y - pb.y) * 0.12;
-        const my = (pa.y + pb.y) / 2 + (pb.x - pa.x) * 0.12;
-        ctx.beginPath();
-        ctx.moveTo(pa.x, pa.y);
-        ctx.quadraticCurveTo(mx, my, pb.x, pb.y);
-        ctx.strokeStyle = active ? hexA(byId[sel!].color, 0.6) : hexA("#8A93A6", sel ? 0.06 : 0.2);
-        ctx.lineWidth = active ? 1.8 : 0.8;
-        ctx.stroke();
-      });
-
-      pulses.forEach((p) => {
-        p.t += p.speed * (sel ? 0.4 : 1);
-        if (p.t > 1) p.t = 0;
-        const active = sel && (p.l[0] === sel || p.l[1] === sel);
-        if (sel && !active) return;
-        const pa = pos[p.l[0]], pb = pos[p.l[1]];
-        const mx = (pa.x + pb.x) / 2 + (pa.y - pb.y) * 0.12;
-        const my = (pa.y + pb.y) / 2 + (pb.x - pa.x) * 0.12;
-        const t = p.t, u = 1 - t;
-        const x = u * u * pa.x + 2 * u * t * mx + t * t * pb.x;
-        const y = u * u * pa.y + 2 * u * t * my + t * t * pb.y;
-        ctx.beginPath();
-        ctx.arc(x, y, active ? 3.4 : 2.2, 0, Math.PI * 2);
-        ctx.fillStyle = hexA(active ? byId[sel!].color : byId[p.l[0]].color, 0.85);
-        ctx.fill();
-      });
-
-      NODES.forEach((n) => {
-        const p = pos[n.id];
-        const isSel = sel === n.id;
-        const linked = sel && LINKS.some(([a, b]) => (a === sel && b === n.id) || (b === sel && a === n.id));
-        const dim = sel && !isSel && !linked;
-        const breathe = 1 + Math.sin(time * 0.002 + n.x) * 0.05;
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, (n.r + 6) * breathe, 0, Math.PI * 2);
-        ctx.fillStyle = hexA(n.color, dim ? 0.04 : 0.13);
-        ctx.fill();
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, n.r * breathe, 0, Math.PI * 2);
-        ctx.fillStyle = hexA(n.color, dim ? 0.2 : 0.92);
-        ctx.fill();
-        if (isSel) {
-          ctx.beginPath();
-          ctx.arc(p.x, p.y, n.r * breathe + 9, 0, Math.PI * 2);
-          ctx.strokeStyle = hexA(n.color, 0.6);
-          ctx.lineWidth = 1.5;
-          ctx.stroke();
-        }
-        ctx.textAlign = "center";
-        ctx.fillStyle = dim ? "rgba(230,228,221,0.25)" : "rgba(230,228,221,0.92)";
-        ctx.font = "500 12px var(--font-body), sans-serif";
-        ctx.fillText(n.label, p.x, p.y + n.r + 17);
-        if (n.sub) {
-          ctx.fillStyle = "rgba(138,147,166,0.8)";
-          ctx.font = "400 10.5px var(--font-body), sans-serif";
-          ctx.fillText(n.sub, p.x, p.y + n.r + 30);
-        }
-      });
-      raf = requestAnimationFrame(draw);
-    };
-    raf = requestAnimationFrame(draw);
-    return () => cancelAnimationFrame(raf);
+    return () => controller.abort();
   }, []);
 
-  const hit = (e: React.MouseEvent) => {
-    const rect = ref.current!.getBoundingClientRect();
-    const x = ((e.clientX - rect.left) / rect.width) * W;
-    const y = ((e.clientY - rect.top) / rect.height) * H;
-    return NODES.find((n) => Math.hypot(n.x - x, n.y - y) < n.r + 16);
+  const fit = () => {
+    const { width, height } = size.current;
+    const scale = Math.max(0.35, Math.min(1.35, Math.min((width - 70) / WORLD.width, (height - 70) / WORLD.height)));
+    view.current = {
+      scale,
+      x: (width - WORLD.width * scale) / 2,
+      y: (height - WORLD.height * scale) / 2,
+    };
   };
 
+  useEffect(() => {
+    const cv = canvas.current;
+    const container = wrap.current;
+    if (!cv || !container) return;
+    const ctx = cv.getContext("2d");
+    if (!ctx) return;
+
+    const resize = () => {
+      const width = container.clientWidth;
+      const height = container.clientHeight;
+      const dpr = window.devicePixelRatio || 1;
+      cv.width = width * dpr;
+      cv.height = height * dpr;
+      cv.style.width = `${width}px`;
+      cv.style.height = `${height}px`;
+      size.current = { width, height };
+      if (!initialized.current) { fit(); initialized.current = true; }
+    };
+    resize();
+    const observer = new ResizeObserver(resize);
+    observer.observe(container);
+
+    const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    let reduceMotion = motion.matches;
+    const onMotion = (event: MediaQueryListEvent) => { reduceMotion = event.matches; };
+    motion.addEventListener("change", onMotion);
+    let frame = 0;
+
+    const drawNode = (node: SystemNode, isSelected: boolean, isLinked: boolean, dim: boolean, time: number) => {
+      const color = NODE_COLORS[node.kind];
+      const r = radius(node);
+      const pulse = reduceMotion ? 1 : 1 + Math.sin(time * 0.002 + node.x) * 0.035;
+      ctx.save();
+      ctx.translate(node.x, node.y);
+      ctx.globalAlpha = dim ? 0.2 : 1;
+      ctx.beginPath();
+      ctx.arc(0, 0, (r + 10) * pulse, 0, Math.PI * 2);
+      ctx.fillStyle = rgba(color, isSelected ? 0.2 : 0.08);
+      ctx.fill();
+      ctx.beginPath();
+      const s = r * pulse;
+      if (node.kind === "runtime") {
+        for (let i = 0; i < 6; i++) { const a = -Math.PI / 2 + i * Math.PI / 3; const x = Math.cos(a) * s, y = Math.sin(a) * s; i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
+        ctx.closePath();
+      } else if (node.kind === "memory") {
+        ctx.moveTo(0, -s); ctx.lineTo(s, 0); ctx.lineTo(0, s); ctx.lineTo(-s, 0); ctx.closePath();
+      } else if (node.kind === "capability") {
+        ctx.rect(-s * 0.82, -s * 0.82, s * 1.64, s * 1.64);
+      } else if (node.kind === "observability") {
+        ctx.moveTo(0, -s); ctx.lineTo(s, s); ctx.lineTo(-s, s); ctx.closePath();
+      } else {
+        ctx.arc(0, 0, s, 0, Math.PI * 2);
+      }
+      ctx.fillStyle = rgba(color, telemetryRef.current[node.id]?.state === "offline" ? 0.28 : 0.9);
+      ctx.fill();
+      if (isSelected || isLinked) {
+        ctx.beginPath(); ctx.arc(0, 0, r + (isSelected ? 11 : 7), 0, Math.PI * 2);
+        ctx.strokeStyle = rgba(color, isSelected ? 0.9 : 0.4); ctx.lineWidth = isSelected ? 2 : 1; ctx.stroke();
+      }
+      ctx.textAlign = "center";
+      ctx.fillStyle = "rgba(238,244,255,.94)";
+      const fixed = 1 / view.current.scale;
+      ctx.font = `600 ${(isSelected ? 14 : 12) * fixed}px var(--font-display), sans-serif`;
+      ctx.fillText(node.label, 0, r + 20 * fixed);
+      ctx.fillStyle = rgba(color, 0.9);
+      ctx.font = `500 ${9 * fixed}px var(--font-data), monospace`;
+      ctx.fillText(telemetryRef.current[node.id]?.metric ?? "ready", 0, r + 34 * fixed);
+      ctx.restore();
+    };
+
+    const draw = (time: number) => {
+      const { width, height } = size.current;
+      const dpr = window.devicePixelRatio || 1;
+      const active = selectedRef.current;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, width, height);
+      ctx.save();
+      ctx.translate(view.current.x, view.current.y);
+      ctx.scale(view.current.scale, view.current.scale);
+
+      ctx.strokeStyle = "rgba(55,231,255,.045)";
+      ctx.lineWidth = 1 / view.current.scale;
+      for (let x = 0; x <= WORLD.width; x += 70) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, WORLD.height); ctx.stroke(); }
+      for (let y = 0; y <= WORLD.height; y += 70) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(WORLD.width, y); ctx.stroke(); }
+
+      for (const link of SYSTEM_LINKS) {
+        const from = SYSTEM_NODES.find((node) => node.id === link.from)!;
+        const to = SYSTEM_NODES.find((node) => node.id === link.to)!;
+        const highlighted = active && (from.id === active || to.id === active);
+        const dim = active && !highlighted;
+        const color = highlighted ? NODE_COLORS[SYSTEM_NODES.find((node) => node.id === active)!.kind] : "#6D819F";
+        ctx.beginPath(); ctx.moveTo(from.x, from.y); ctx.lineTo(to.x, to.y);
+        ctx.strokeStyle = rgba(color, dim ? 0.045 : highlighted ? 0.75 : link.secondary ? 0.16 : 0.25);
+        ctx.lineWidth = (highlighted ? 2 : 1) / view.current.scale;
+        if (link.secondary) ctx.setLineDash([7 / view.current.scale, 7 / view.current.scale]);
+        ctx.stroke(); ctx.setLineDash([]);
+        if (!reduceMotion && !dim) {
+          const t = (time * 0.00008 + SYSTEM_LINKS.indexOf(link) * 0.073) % 1;
+          ctx.beginPath(); ctx.arc(from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t, highlighted ? 3.2 : 2.1, 0, Math.PI * 2);
+          ctx.fillStyle = rgba(color, highlighted ? 0.95 : 0.55); ctx.fill();
+        }
+      }
+
+      const connected = new Set<string>();
+      if (active) for (const link of SYSTEM_LINKS) { if (link.from === active) connected.add(link.to); if (link.to === active) connected.add(link.from); }
+      for (const node of SYSTEM_NODES) drawNode(node, node.id === active, connected.has(node.id), !!active && node.id !== active && !connected.has(node.id), time);
+      ctx.restore();
+      frame = requestAnimationFrame(draw);
+    };
+    frame = requestAnimationFrame(draw);
+    return () => { cancelAnimationFrame(frame); observer.disconnect(); motion.removeEventListener("change", onMotion); };
+  }, []);
+
+  const screenToWorld = (clientX: number, clientY: number) => {
+    const rect = canvas.current!.getBoundingClientRect();
+    return { x: (clientX - rect.left - view.current.x) / view.current.scale, y: (clientY - rect.top - view.current.y) / view.current.scale };
+  };
+  const hit = (clientX: number, clientY: number) => {
+    const point = screenToWorld(clientX, clientY);
+    return SYSTEM_NODES.find((node) => Math.hypot(node.x - point.x, node.y - point.y) <= radius(node) + 18 / view.current.scale) ?? null;
+  };
+  const zoomAt = (factor: number, x = size.current.width / 2, y = size.current.height / 2) => {
+    const current = view.current;
+    const next = Math.max(0.35, Math.min(3.2, current.scale * factor));
+    const worldX = (x - current.x) / current.scale;
+    const worldY = (y - current.y) / current.scale;
+    view.current = { scale: next, x: x - worldX * next, y: y - worldY * next };
+  };
+  const selectNode = (id: string | null) => setSelected(id);
+  const current = SYSTEM_NODES.find((node) => node.id === selected) ?? null;
+  const connections = current ? SYSTEM_LINKS.filter((link) => link.from === current.id || link.to === current.id) : [];
+
   return (
-    <canvas
-      ref={ref}
-      style={{ width: "100%", maxWidth: "100%", maxHeight: "100%", height: "auto", display: "block", cursor: "pointer" }}
-      aria-label="Live map of the Agent OS: memory vault at center, linked to dashboard, router, providers, agents, and tools"
-      role="img"
-      onClick={(e) => {
-        const n = hit(e);
-        if (!n) return setSelected(null);
-        if (selected === n.id && n.href) window.location.href = n.href;
-        else setSelected(selected === n.id ? null : n.id);
-      }}
-    />
+    <div ref={wrap} className="rf-system-map">
+      <canvas
+        ref={canvas}
+        role="application"
+        tabIndex={0}
+        aria-label="Interactive Agent OS system topology. Drag to pan, scroll to zoom, use arrow keys to select nodes, Enter to open a linked view, and Escape to clear selection."
+        onPointerDown={(event) => {
+          drag.current = { active: true, moved: 0, x: event.clientX, y: event.clientY, viewX: view.current.x, viewY: view.current.y };
+          event.currentTarget.setPointerCapture(event.pointerId);
+        }}
+        onPointerMove={(event) => {
+          if (!drag.current.active) { event.currentTarget.style.cursor = hit(event.clientX, event.clientY) ? "pointer" : "grab"; return; }
+          const dx = event.clientX - drag.current.x, dy = event.clientY - drag.current.y;
+          drag.current.moved = Math.abs(dx) + Math.abs(dy);
+          view.current = { ...view.current, x: drag.current.viewX + dx, y: drag.current.viewY + dy };
+          event.currentTarget.style.cursor = "grabbing";
+        }}
+        onPointerUp={(event) => {
+          const wasClick = drag.current.moved < 6;
+          drag.current.active = false;
+          event.currentTarget.style.cursor = "grab";
+          if (wasClick) selectNode(hit(event.clientX, event.clientY)?.id ?? null);
+        }}
+        onDoubleClick={(event) => { const node = hit(event.clientX, event.clientY); if (node?.href) window.location.href = node.href; }}
+        onWheel={(event) => {
+          event.preventDefault();
+          const rect = event.currentTarget.getBoundingClientRect();
+          zoomAt(event.deltaY < 0 ? 1.12 : 1 / 1.12, event.clientX - rect.left, event.clientY - rect.top);
+        }}
+        onKeyDown={(event) => {
+          const index = selected ? SYSTEM_NODES.findIndex((node) => node.id === selected) : -1;
+          if (event.key === "ArrowRight" || event.key === "ArrowDown") { event.preventDefault(); selectNode(SYSTEM_NODES[(index + 1) % SYSTEM_NODES.length].id); }
+          if (event.key === "ArrowLeft" || event.key === "ArrowUp") { event.preventDefault(); selectNode(SYSTEM_NODES[(index - 1 + SYSTEM_NODES.length) % SYSTEM_NODES.length].id); }
+          if (event.key === "Escape") selectNode(null);
+          if (event.key === "Enter" && current?.href) window.location.href = current.href;
+        }}
+      />
+
+      <div className="rf-system-map__controls" aria-label="Map controls">
+        <button type="button" onClick={() => zoomAt(1.2)} title="Zoom in">＋</button>
+        <button type="button" onClick={() => zoomAt(1 / 1.2)} title="Zoom out">－</button>
+        <button type="button" onClick={() => { fit(); selectNode(null); }} title="Reset and fit map">⌖ RESET</button>
+      </div>
+
+      <div className="rf-system-map__telemetry" aria-live="polite">
+        <span>{SYSTEM_NODES.length} SYSTEMS</span>
+        <span>{SYSTEM_LINKS.length} FLOWS</span>
+        <span>{Object.values(telemetry).filter((item) => item.state === "online").length} ONLINE</span>
+      </div>
+
+      {current && (
+        <aside className="panel rf-system-map__detail">
+          <div className="rf-system-map__detail-head">
+            <div><span>{current.kind.toUpperCase()} // {current.id.toUpperCase()}</span><h3>{current.label}</h3></div>
+            <button type="button" onClick={() => selectNode(null)} aria-label="Close node details">×</button>
+          </div>
+          <div className={`rf-system-map__state is-${telemetry[current.id]?.state ?? "online"}`}>{telemetry[current.id]?.metric ?? "ready"}</div>
+          <strong>{current.summary}</strong>
+          <p>{current.detail}</p>
+          {current.href && <button type="button" className="rf-button rf-button--primary" onClick={() => { window.location.href = current.href!; }}>OPEN VIEW ↗</button>}
+          <div className="rf-system-map__connections">
+            <span>CONNECTED FLOWS</span>
+            {connections.map((link) => {
+              const otherId = link.from === current.id ? link.to : link.from;
+              const other = SYSTEM_NODES.find((node) => node.id === otherId)!;
+              return <button type="button" key={`${link.from}-${link.to}`} onClick={() => selectNode(otherId)}><b>{link.from === current.id ? "OUT" : "IN"}</b><span>{link.label}</span><em>{other.label}</em></button>;
+            })}
+          </div>
+        </aside>
+      )}
+
+      <div className="rf-system-map__legend" aria-label="System type legend">
+        {(Object.entries(NODE_COLORS) as [SystemNodeKind, string][]).map(([kind, color]) => <span key={kind}><i style={{ color }} />{kind}</span>)}
+      </div>
+    </div>
   );
 }

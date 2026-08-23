@@ -30,7 +30,7 @@ categories:
     goal: cheapest
     noReasoning: true          # measured: reason-by-default models returned empty content here
     minIndex: 20
-    model: "openai/gpt-oss-120b"   # cheapest: cheapest that qualifies ($0.21/Mtok) · auto 2026-08-09
+    model: "upstage/solar-pro4"   # cheapest: cheapest that qualifies ($0.15/Mtok) · auto 2026-08-13
     note: "Snap answers — a fact, a conversion, a one-liner. Speed matters more than depth."
   quick:
     goal: value
@@ -61,13 +61,13 @@ categories:
     goal: agentic
     minIndex: 30
     maxPrice: 3                # it only writes a prompt and calls a tool — don't pay frontier rates
-    model: "deepseek/deepseek-v4-flash-0731"   # agentic: best agentic score (48.4) · auto 2026-08-09
+    model: "deepseek/deepseek-v4-pro-0813"   # agentic: best agentic score (49.6) · auto 2026-08-13
     note: "Requests to create, generate or edit a picture. The model writes the prompt and calls generate_image."
   video:
     goal: agentic
     minIndex: 30
     maxPrice: 3
-    model: "deepseek/deepseek-v4-flash-0731"   # agentic: best agentic score (48.4) · auto 2026-08-09
+    model: "deepseek/deepseek-v4-pro-0813"   # agentic: best agentic score (49.6) · auto 2026-08-13
     note: "Requests to create a video. No generation tool exists yet — the model should say so rather than pretend."
   private:
     model: "ollama/qwen3:0.6b"
@@ -80,12 +80,6 @@ categories:
     pin: true
     internal: true
     note: "Runs the routing decision itself. PINNED on purpose: it must be a cheap, fast, NON-reasoning model that obeys 'reply with only the category name'. A reasoning model spends the token budget thinking and returns empty content, which silently collapses every request into the default category."
-  agent-driver:
-    model: "anthropic/claude-sonnet-4.6"
-    pin: true
-    internal: true
-    note: "Hermes agent backbone. Reliability over price — tool loops break on weak function-callers, and a benchmark can't see that."
-
-# Escalation ladder: on a hard provider failure or an empty answer, /api/chat
-# re-runs one rung up. cheap -> mid -> premium. See lib/router.ts escalate().
+# Escalation ladder: on a provider failure before text or tool execution,
+# /api/agent retries one rung up. See lib/agent-retry.ts.
 escalation: ["quick", "code", "deep"]

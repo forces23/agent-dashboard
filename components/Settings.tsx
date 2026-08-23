@@ -77,15 +77,19 @@ export default function Settings() {
   const TABS = ["General", "Routing", "MCP", "Skills & Commands", "Subagents"];
 
   return (
-    <div style={{ maxWidth: 760, display: "flex", flexDirection: "column", gap: 20 }}>
-      <div>
-        <h2 style={{ fontSize: 20 }}>Settings</h2>
+    <div className="rf-surface rf-settings" style={{ maxWidth: 900, display: "flex", flexDirection: "column", gap: 20 }}>
+      <div className="rf-page-header">
+        <div className="rf-page-header__copy">
+        <p className="rf-kicker">System registry // shared configuration</p>
+        <h2 className="rf-page-title">Settings</h2>
         <p className="data" style={{ margin: "4px 0 0" }}>One shared config. Every model — Claude, cloud, local — sees and uses whatever is set up here.</p>
+        </div>
+        <span className="rf-status rf-status--online">config linked</span>
       </div>
 
-      <div style={{ display: "flex", gap: 4, borderBottom: "1px solid var(--line)" }}>
+      <div className="rf-tabs" style={{ display: "flex", gap: 4, borderBottom: "1px solid var(--line)" }} aria-label="Settings sections">
         {TABS.map((t) => (
-          <button key={t} onClick={() => setTab(t)}
+          <button key={t} onClick={() => setTab(t)} className={tab === t ? "is-active" : ""} aria-pressed={tab === t}
             style={{ background: "none", border: "none", borderBottom: tab === t ? "2px solid var(--core)" : "2px solid transparent", color: tab === t ? "var(--text)" : "var(--text-dim)", padding: "8px 12px", cursor: "pointer", fontSize: 13, fontWeight: tab === t ? 600 : 400 }}>
             {t}
           </button>
@@ -113,13 +117,13 @@ export default function Settings() {
             </div>
           ))}
         </div>
-        <div style={{ display: "flex", gap: 8, marginTop: 8, flexWrap: "wrap" }}>
-          <input placeholder="name" value={name} onChange={(e) => setName(e.target.value)} style={{ ...inputStyle, width: 130 }} />
-          <select value={transport} onChange={(e) => setTransport(e.target.value as "http" | "sse" | "stdio")} style={inputStyle}>
+        <div className="rf-form-row" style={{ display: "flex", gap: 8, marginTop: 8, flexWrap: "wrap" }}>
+          <label className="rf-field"><span>Server name</span><input value={name} onChange={(e) => setName(e.target.value)} style={{ ...inputStyle, width: 130 }} /></label>
+          <label className="rf-field"><span>Transport</span><select value={transport} onChange={(e) => setTransport(e.target.value as "http" | "sse" | "stdio")} style={inputStyle}>
             <option value="http">http</option><option value="sse">sse</option><option value="stdio">stdio</option>
-          </select>
-          <input placeholder={transport === "stdio" ? "command args…" : "https://server/mcp"} value={target} onChange={(e) => setTarget(e.target.value)} style={{ ...inputStyle, flex: 1, minWidth: 200 }} />
-          <button onClick={() => void addServer()} disabled={busy} style={{ background: "var(--core)", color: "#0B0E14", border: "none", borderRadius: 8, padding: "0 16px", fontWeight: 600, cursor: "pointer" }}>Add</button>
+          </select></label>
+          <label className="rf-field rf-field--grow"><span>{transport === "stdio" ? "Command and arguments" : "Server URL"}</span><input placeholder={transport === "stdio" ? "command args…" : "https://server/mcp"} value={target} onChange={(e) => setTarget(e.target.value)} style={{ ...inputStyle, width: "100%", minWidth: 200 }} /></label>
+          <button onClick={() => void addServer()} disabled={busy} className="rf-button rf-button--primary" style={{ padding: "0 16px" }}>Add</button>
         </div>
         {msg && <p className="data" style={{ color: "var(--agent)", marginTop: 6 }}>{msg}</p>}
         <p className="data" style={{ marginTop: 6 }}>Registry servers work for every model. Account connectors (e.g. Google Drive) stay Claude-only.</p>
@@ -141,10 +145,10 @@ export default function Settings() {
             </div>
           ))}
         </div>
-        <div style={{ display: "flex", gap: 8, marginTop: 8, flexWrap: "wrap" }}>
-          <input placeholder="name" value={pName} onChange={(e) => setPName(e.target.value)} style={{ ...inputStyle, width: 130 }} />
-          <textarea placeholder="system prompt content…" value={pContent} onChange={(e) => setPContent(e.target.value)} rows={2} style={{ ...inputStyle, flex: 1, minWidth: 240, resize: "vertical" }} />
-          <button onClick={() => void addPrompt()} disabled={busy} style={{ background: "var(--core)", color: "#0B0E14", border: "none", borderRadius: 8, padding: "0 16px", fontWeight: 600, cursor: "pointer", alignSelf: "flex-start", height: 34 }}>Add</button>
+        <div className="rf-form-row" style={{ display: "flex", gap: 8, marginTop: 8, flexWrap: "wrap" }}>
+          <label className="rf-field"><span>Prompt name</span><input value={pName} onChange={(e) => setPName(e.target.value)} style={{ ...inputStyle, width: 130 }} /></label>
+          <label className="rf-field rf-field--grow"><span>System prompt</span><textarea value={pContent} onChange={(e) => setPContent(e.target.value)} rows={2} style={{ ...inputStyle, width: "100%", minWidth: 240, resize: "vertical" }} /></label>
+          <button onClick={() => void addPrompt()} disabled={busy} className="rf-button rf-button--primary" style={{ padding: "0 16px", alignSelf: "flex-start", height: 46 }}>Add</button>
         </div>
         <p className="data" style={{ marginTop: 6 }}>The default system prompt is injected for every model in the unified runtime (cloud/local sessions).</p>
       </section>
